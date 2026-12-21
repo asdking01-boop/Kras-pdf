@@ -1,21 +1,46 @@
 # KRAS PDF
 
-Native Android PDF reader and document workspace built with Kotlin and Jetpack Compose.
+**KRAS PDF** is a native Android PDF reader and document workspace built with Kotlin, Jetpack Compose, Room, and Apache PDFBox-Android.
 
-## Implemented in the foundation
-- Material 3 home, files, tools, favorites and settings screens
-- Import PDFs using Android Storage Access Framework
-- Render PDF pages with Android PdfRenderer
-- Previous/next page navigation and page counter
-- GitHub Actions debug APK build workflow
+## Current foundation
+
+- Material 3 interface with KRAS branding and Arabic/English resources.
+- Home dashboard, document manager, favorites, tools, and settings.
+- Local document indexing, folders, favorites, rename, duplicate, move, and delete flows.
+- PDF rendering through Android PdfRenderer with an in-memory page cache.
+- PDF inspection, metadata, password handling, text extraction and search.
+- PDF creation, image-to-PDF, merge, split/extract, page rotation and page deletion.
+- Bookmarks, reading preferences, dark/light theme, and share/print integration.
+- GitHub Actions workflow for building and uploading a debug APK.
 
 ## Build
-Requires JDK 17 and Android SDK 36.
-`gradle assembleDebug`
 
-APK: `app/build/outputs/apk/debug/app-debug.apk`
+Requirements:
+- JDK 17
+- Android SDK 37
+- Gradle 9.3.1
+
+Build the debug APK:
+
+```bash
+gradle assembleDebug
+```
+
+Output:
+
+`app/build/outputs/apk/debug/app-debug.apk`
+
+GitHub Actions runs the same build on pushes to `main` and pull requests.
 
 ## Roadmap
-Reader enhancements, annotations, document operations, scanner/OCR, signatures, security and AI assistant.
 
-The first version uses Android's platform PdfRenderer. Additional PDF engines will be evaluated for technical suitability and license compatibility before integration.
+- Phase 2: PDF annotation and editing tools.
+- Phase 3: compression and advanced document security.
+- Phase 4: camera scanner, OCR, and signature workflows.
+- Phase 5: optional AI document assistant with explicit user consent before cloud processing.
+
+## PDF engine and licensing
+
+The project uses Android PdfRenderer for page rendering and Apache PDFBox-Android for PDF operations. PDFBox-Android is distributed under Apache License 2.0. Any additional engine must undergo a technical and license review before integration.
+
+KRAS PDF is an independent product and does not use Adobe trademarks or proprietary assets.
