@@ -1,0 +1,6 @@
+{
+  "name": "KRAS PDF",
+  "description": "Professional Android PDF Reader, Document Manager, and PDF Toolkit with Arabic RTL and English support.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

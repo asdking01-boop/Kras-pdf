@@ -1,0 +1,194 @@
+<resources>
+    <string name="app_name">KRAS PDF</string>
+    <string name="app_tagline">استوديو PDF الاحترافي</string>
+
+    <!-- Bottom Navigation -->
+    <string name="nav_home">الرئيسية</string>
+    <string name="nav_files">الملفات</string>
+    <string name="nav_tools">الأدوات</string>
+    <string name="nav_favorites">المفضلة</string>
+    <string name="nav_settings">الإعدادات</string>
+
+    <!-- Common Actions -->
+    <string name="action_search">البحث في المستندات</string>
+    <string name="action_clear_search">مسح البحث</string>
+    <string name="action_import_pdf">استيراد PDF</string>
+    <string name="action_create_pdf">إنشاء PDF</string>
+    <string name="action_images_to_pdf">صور إلى PDF</string>
+    <string name="action_merge_pdf">دمج PDF</string>
+    <string name="action_open">فتح</string>
+    <string name="action_rename">إعادة تسمية</string>
+    <string name="action_duplicate">نسخ</string>
+    <string name="action_move_folder">نقل إلى مجلد</string>
+    <string name="action_share">مشاركة</string>
+    <string name="action_print">طباعة</string>
+    <string name="action_delete">حذف</string>
+    <string name="action_info">معلومات المستند</string>
+    <string name="action_cancel">إلغاء</string>
+    <string name="action_confirm">تأكيد</string>
+    <string name="action_save">حفظ</string>
+    <string name="action_create">إنشاء</string>
+    <string name="action_back">رجوع</string>
+    <string name="action_more_options">خيارات إضافية</string>
+    <string name="action_favorite">إضافة أو إزالة من المفضلة</string>
+    <string name="action_select_all">تحديد الكل</string>
+    <string name="action_close_selection">إلغاء التحديد</string>
+    <string name="action_grid_view">عرض شبكي</string>
+    <string name="action_list_view">عرض قائمة</string>
+    <string name="action_copy">نسخ النص</string>
+    <string name="action_unlock">فتح القفل</string>
+    <string name="action_add_folder">مجلد جديد</string>
+
+    <!-- Home Screen -->
+    <string name="home_search_placeholder">ابحث عن ملفات PDF بالاسم أو المجلد…</string>
+    <string name="home_quick_actions">إجراءات سريعة</string>
+    <string name="home_storage_overview">مساحة التخزين</string>
+    <string name="home_storage_docs_count">%1$d مستندات</string>
+    <string name="home_storage_used">%1$s مستخدمة</string>
+    <string name="home_storage_cache">الذاكرة المؤقتة: %1$s</string>
+    <string name="home_recent_documents">المستندات الأخيرة</string>
+    <string name="home_starred_documents">المميزة بنجمة</string>
+    <string name="home_see_all">عرض الكل</string>
+    <string name="home_empty_title">مساحة عمل KRAS PDF جاهزة</string>
+    <string name="home_empty_subtitle">استورد ملف PDF من جهازك، أو أنشئ مستنداً جديداً، أو حوّل الصور إلى ملف PDF عالي الجودة.</string>
+    <string name="doc_pages_format">%1$d صفحات</string>
+    <string name="doc_page_single">صفحة واحدة</string>
+    <string name="doc_last_page_badge">صفحة %1$d</string>
+
+    <!-- Files Screen -->
+    <string name="files_title">إدارة المستندات</string>
+    <string name="files_all_folders">كل الملفات</string>
+    <string name="files_folder_default">عام</string>
+    <string name="files_sort_by">ترتيب حسب</string>
+    <string name="files_sort_name">الاسم</string>
+    <string name="files_sort_date">تاريخ التعديل</string>
+    <string name="files_sort_size">حجم الملف</string>
+    <string name="files_selected_count">تم تحديد %1$d</string>
+    <string name="files_no_matches">لم يتم العثور على مستندات PDF مطابقة.</string>
+    <string name="files_new_folder_title">إنشاء مجلد جديد</string>
+    <string name="files_folder_name_hint">اسم المجلد</string>
+    <string name="files_rename_title">إعادة تسمية المستند</string>
+    <string name="files_rename_hint">الاسم الجديد للملف</string>
+    <string name="files_delete_title">حذف المستند؟</string>
+    <string name="files_delete_message">سيتم حذف \"%1$s\" نهائياً من مساحة تخزين KRAS PDF.</string>
+    <string name="files_batch_delete_title">حذف %1$d مستندات؟</string>
+    <string name="files_batch_delete_message">سيتم حذف المستندات المحددة نهائياً.</string>
+    <string name="files_move_title">نقل إلى مجلد</string>
+
+    <!-- Favorites Screen -->
+    <string name="favorites_title">المفضلة والإشارات المرجعية</string>
+    <string name="favorites_tab_starred">الملفات المميزة</string>
+    <string name="favorites_tab_bookmarks">إشارات الصفحات</string>
+    <string name="favorites_search_bookmarks">ابحث في الإشارات والملاحظات…</string>
+    <string name="favorites_empty_starred">لا توجد مستندات مفضلة بعد. اضغط على أيقونة النجمة لتثبيت أي مستند هنا.</string>
+    <string name="favorites_empty_bookmarks">لا توجد إشارات مرجعية بعد. افتح أي مستند PDF واضغط على أيقونة الإشارة أثناء القراءة.</string>
+    <string name="bookmark_page_label">صفحة %1$d</string>
+
+    <!-- Tools Screen -->
+    <string name="tools_title">أدوات PDF</string>
+    <string name="tools_subtitle">معالجة محلية حقيقية لملفات PDF باستخدام Apache PDFBox و Android PdfRenderer</string>
+    <string name="tools_section_create">الإنشاء والتحويل</string>
+    <string name="tools_section_organize">التنظيم والتعديل</string>
+    <string name="tools_section_roadmap">المراحل القادمة</string>
+
+    <string name="tool_create_text_title">إنشاء PDF نصي أو فارغ</string>
+    <string name="tool_create_text_desc">أنشئ مستند PDF منسقاً بمقاس A4 أو Letter وباتجاه عمودي أو أفقي.</string>
+    <string name="tool_images_pdf_title">تحويل الصور إلى PDF</string>
+    <string name="tool_images_pdf_desc">اختر صورة أو أكثر عبر منتقي الصور في أندرويد لإنشاء ملف PDF متعدد الصفحات.</string>
+    <string name="tool_merge_title">دمج ملفات PDF</string>
+    <string name="tool_merge_desc">ادمج عدة مستندات PDF بالترتيب الذي تريده في ملف واحد.</string>
+    <string name="tool_split_title">تقسيم / استخراج الصفحات</string>
+    <string name="tool_split_desc">استخرج صفحات محددة أو نطاقات صفحات (مثل 1-2, 4) إلى ملف PDF جديد.</string>
+    <string name="tool_rotate_title">تدوير صفحات PDF</string>
+    <string name="tool_rotate_desc">دوّر كل الصفحات أو صفحة محددة بزاوية 90° أو 180° أو 270° واحفظ التغييرات.</string>
+    <string name="tool_delete_pages_title">حذف الصفحات</string>
+    <string name="tool_delete_pages_desc">احذف الصفحات غير المرغوب فيها من المستند واحفظ نسخة جديدة.</string>
+    <string name="tool_pdf_to_text_title">استخراج النص من PDF</string>
+    <string name="tool_pdf_to_text_desc">استخرج النص القابل للقراءة من ملفات PDF النصية للنسخ أو المشاركة.</string>
+
+    <string name="tool_roadmap_card_title">وحدات المراحل 2–5</string>
+    <string name="tool_roadmap_card_desc">التعليقات والتحرير (المرحلة 2)، التشفير بكلمة مرور والضغط (المرحلة 3)، ماسح CameraX والتعرف الضوئي OCR والتوقيع الرقمي (المرحلة 4)، ومساعد الذكاء الاصطناعي الآمن (المرحلة 5).</string>
+
+    <!-- Tool Dialogs -->
+    <string name="create_pdf_doc_title_label">عنوان المستند / اسم الملف</string>
+    <string name="create_pdf_body_label">محتوى المستند (اتركه فارغاً لصفحة بيضاء)</string>
+    <string name="create_pdf_page_size">حجم الصفحة</string>
+    <string name="create_pdf_orientation">اتجاه الصفحة</string>
+    <string name="orientation_portrait">عمودي</string>
+    <string name="orientation_landscape">أفقي</string>
+    <string name="merge_select_hint">اختر ملفين على الأقل ورتبها:</string>
+    <string name="merge_output_name">اسم الملف المدمج</string>
+    <string name="split_select_pdf">اختر ملف PDF المصدر</string>
+    <string name="split_range_hint">نطاق الصفحات (مثال: 1-2, 4)</string>
+    <string name="rotate_angle_label">زاوية التدوير</string>
+    <string name="rotate_all_pages">كل الصفحات</string>
+    <string name="rotate_single_page">صفحة واحدة</string>
+    <string name="delete_pages_hint">الصفحات المراد حذفها (مثال: 2, 4)</string>
+    <string name="pdf_to_text_empty">لم يتم اكتشاف طبقة نصية في هذا المستند. قد يكون مستنداً ممسوحاً ضوئياً (سيتم دعم OCR في المرحلة 4).</string>
+
+    <!-- Reader Screen -->
+    <string name="reader_page_indicator">%1$d / %2$d</string>
+    <string name="reader_mode_continuous">تمرير مستمر</string>
+    <string name="reader_mode_single">صفحة مفردة</string>
+    <string name="reader_zoom_fit_width">ملاءمة العرض</string>
+    <string name="reader_zoom_fit_page">ملاءمة الصفحة</string>
+    <string name="reader_zoom_in">تكبير</string>
+    <string name="reader_zoom_out">تصغير</string>
+    <string name="reader_rotate">تدوير العرض</string>
+    <string name="reader_search_hint">ابحث داخل PDF…</string>
+    <string name="reader_search_matches">%1$d صفحات مطابقة</string>
+    <string name="reader_search_no_match">لا توجد نتائج مطابقة</string>
+    <string name="reader_bookmark_add">إضافة إشارة مرجعية</string>
+    <string name="reader_bookmark_label_hint">عنوان الإشارة</string>
+    <string name="reader_bookmark_note_hint">ملاحظة اختيارية</string>
+    <string name="reader_copy_page_text">نص الصفحة</string>
+    <string name="reader_go_to_page">الانتقال إلى صفحة</string>
+    <string name="reader_password_required">ملف PDF محمي بكلمة مرور</string>
+    <string name="reader_password_desc">أدخل كلمة مرور المستند لفتحه وعرضه محلياً. لا يتم حفظ كلمات المرور أبداً.</string>
+    <string name="reader_password_hint">كلمة مرور المستند</string>
+    <string name="reader_info_title">معلومات المستند</string>
+    <string name="reader_info_file_name">اسم الملف</string>
+    <string name="reader_info_pages">عدد الصفحات</string>
+    <string name="reader_info_size">حجم الملف</string>
+    <string name="reader_info_author">المؤلف</string>
+    <string name="reader_info_creator">البرنامج المنشئ</string>
+    <string name="reader_info_pdf_title">عنوان PDF</string>
+    <string name="reader_info_version">إصدار PDF</string>
+    <string name="reader_info_unknown">غير محدد</string>
+
+    <!-- Settings Screen -->
+    <string name="settings_title">الإعدادات</string>
+    <string name="settings_appearance">المظهر</string>
+    <string name="settings_theme_system">افتراضي النظام</string>
+    <string name="settings_theme_light">الوضع الفاتح</string>
+    <string name="settings_theme_dark">الوضع الداكن</string>
+    <string name="settings_language">اللغة</string>
+    <string name="settings_lang_system">لغة النظام</string>
+    <string name="settings_lang_en">English</string>
+    <string name="settings_lang_ar">العربية (RTL)</string>
+    <string name="settings_reading">تفضيلات القراءة</string>
+    <string name="settings_default_view">وضع العرض الافتراضي</string>
+    <string name="settings_default_zoom">التكبير الافتراضي</string>
+    <string name="settings_keep_screen_on">إبقاء الشاشة مضاءة أثناء القراءة</string>
+    <string name="settings_storage">التخزين والذاكرة المؤقتة</string>
+    <string name="settings_clear_cache">مسح ذاكرة المصغرات والملفات المؤقتة</string>
+    <string name="settings_cache_cleared">تم مسح الذاكرة المؤقتة</string>
+    <string name="settings_privacy_about">الخصوصية وحول KRAS PDF</string>
+    <string name="settings_privacy_statement">معالجة محلية أولاً: تعمل كافة أدوات قراءة وإدارة ملفات PDF بالكامل على جهازك دون أي رفع غير مصرح به.</string>
+    <string name="settings_engine_statement">محرك PDF: Android PdfRenderer و Apache PDFBox-Android (ترخيص Apache 2.0).</string>
+    <string name="settings_version">الإصدار 1.0.0 (المرحلة 1 - الأساس)</string>
+
+    <!-- Error & Status Messages -->
+    <string name="error_file_not_found">تعذر العثور على الملف أو تم إلغاء إذن الوصول.</string>
+    <string name="error_corrupted_pdf">يبدو أن ملف PDF هذا تالف أو يستخدم تنسيقاً غير مدعوم.</string>
+    <string name="error_wrong_password">كلمة المرور غير صحيحة. يرجى المحاولة مرة أخرى.</string>
+    <string name="error_render_failed">فشل عرض هذه الصفحة بسبب خطأ أو حدود الذاكرة.</string>
+    <string name="error_operation_failed">فشلت العملية: %1$s</string>
+    <string name="error_invalid_page_range">يرجى إدخال نطاق صفحات صالح بين 1 و %1$d.</string>
+    <string name="error_cannot_delete_all_pages">يجب أن يحتفظ ملف PDF بصفحة واحدة على الأقل.</string>
+    <string name="msg_imported_success">تم استيراد \"%1$s\"</string>
+    <string name="msg_created_success">تم إنشاء \"%1$s\"</string>
+    <string name="msg_saved_success">تم حفظ \"%1$s\"</string>
+    <string name="msg_copied_clipboard">تم نسخ النص إلى الحافظة</string>
+    <string name="msg_bookmark_saved">تم حفظ الإشارة المرجعية للصفحة %1$d</string>
+</resources>

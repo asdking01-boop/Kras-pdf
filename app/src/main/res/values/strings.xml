@@ -1,0 +1,194 @@
+<resources>
+    <string name="app_name">KRAS PDF</string>
+    <string name="app_tagline">Professional PDF Studio</string>
+
+    <!-- Bottom Navigation -->
+    <string name="nav_home">Home</string>
+    <string name="nav_files">Files</string>
+    <string name="nav_tools">Tools</string>
+    <string name="nav_favorites">Favorites</string>
+    <string name="nav_settings">Settings</string>
+
+    <!-- Common Actions -->
+    <string name="action_search">Search documents</string>
+    <string name="action_clear_search">Clear search</string>
+    <string name="action_import_pdf">Import PDF</string>
+    <string name="action_create_pdf">Create PDF</string>
+    <string name="action_images_to_pdf">Images to PDF</string>
+    <string name="action_merge_pdf">Merge PDF</string>
+    <string name="action_open">Open</string>
+    <string name="action_rename">Rename</string>
+    <string name="action_duplicate">Duplicate</string>
+    <string name="action_move_folder">Move to Folder</string>
+    <string name="action_share">Share</string>
+    <string name="action_print">Print</string>
+    <string name="action_delete">Delete</string>
+    <string name="action_info">Document Info</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_confirm">Confirm</string>
+    <string name="action_save">Save</string>
+    <string name="action_create">Create</string>
+    <string name="action_back">Back</string>
+    <string name="action_more_options">More options</string>
+    <string name="action_favorite">Toggle favorite</string>
+    <string name="action_select_all">Select All</string>
+    <string name="action_close_selection">Exit selection</string>
+    <string name="action_grid_view">Switch to grid view</string>
+    <string name="action_list_view">Switch to list view</string>
+    <string name="action_copy">Copy Text</string>
+    <string name="action_unlock">Unlock</string>
+    <string name="action_add_folder">New Folder</string>
+
+    <!-- Home Screen -->
+    <string name="home_search_placeholder">Search PDFs by name or folder…</string>
+    <string name="home_quick_actions">Quick Actions</string>
+    <string name="home_storage_overview">Workspace Storage</string>
+    <string name="home_storage_docs_count">%1$d Documents</string>
+    <string name="home_storage_used">%1$s used</string>
+    <string name="home_storage_cache">Cache: %1$s</string>
+    <string name="home_recent_documents">Recent Documents</string>
+    <string name="home_starred_documents">Starred</string>
+    <string name="home_see_all">See all</string>
+    <string name="home_empty_title">Your PDF Workspace is Ready</string>
+    <string name="home_empty_subtitle">Import a PDF from your device, create a new document, or convert photos into a crisp PDF.</string>
+    <string name="doc_pages_format">%1$d pages</string>
+    <string name="doc_page_single">1 page</string>
+    <string name="doc_last_page_badge">Page %1$d</string>
+
+    <!-- Files Screen -->
+    <string name="files_title">Document Manager</string>
+    <string name="files_all_folders">All Files</string>
+    <string name="files_folder_default">General</string>
+    <string name="files_sort_by">Sort by</string>
+    <string name="files_sort_name">Name</string>
+    <string name="files_sort_date">Date Modified</string>
+    <string name="files_sort_size">File Size</string>
+    <string name="files_selected_count">%1$d selected</string>
+    <string name="files_no_matches">No matching PDF documents found.</string>
+    <string name="files_new_folder_title">Create Folder</string>
+    <string name="files_folder_name_hint">Folder name</string>
+    <string name="files_rename_title">Rename Document</string>
+    <string name="files_rename_hint">New file name</string>
+    <string name="files_delete_title">Delete Document?</string>
+    <string name="files_delete_message">This will permanently remove \"%1$s\" from KRAS PDF storage.</string>
+    <string name="files_batch_delete_title">Delete %1$d Documents?</string>
+    <string name="files_batch_delete_message">Selected documents will be removed permanently.</string>
+    <string name="files_move_title">Move to Folder</string>
+
+    <!-- Favorites Screen -->
+    <string name="favorites_title">Favorites &amp; Bookmarks</string>
+    <string name="favorites_tab_starred">Starred PDFs</string>
+    <string name="favorites_tab_bookmarks">Page Bookmarks</string>
+    <string name="favorites_search_bookmarks">Search bookmarks or notes…</string>
+    <string name="favorites_empty_starred">No starred documents yet. Tap the star on any PDF to pin it here.</string>
+    <string name="favorites_empty_bookmarks">No page bookmarks saved yet. Open any PDF and tap the bookmark icon while reading.</string>
+    <string name="bookmark_page_label">Page %1$d</string>
+
+    <!-- Tools Screen -->
+    <string name="tools_title">PDF Toolkit</string>
+    <string name="tools_subtitle">Real on-device PDF processing powered by Apache PDFBox &amp; Android PdfRenderer</string>
+    <string name="tools_section_create">Create &amp; Convert</string>
+    <string name="tools_section_organize">Organize &amp; Transform</string>
+    <string name="tools_section_roadmap">Upcoming Architecture Phases</string>
+
+    <string name="tool_create_text_title">Create Text / Blank PDF</string>
+    <string name="tool_create_text_desc">Compose a formatted PDF with A4 or Letter sizing and portrait/landscape layout.</string>
+    <string name="tool_images_pdf_title">Images to PDF</string>
+    <string name="tool_images_pdf_desc">Select one or more photos via Android Photo Picker and build a multi-page PDF.</string>
+    <string name="tool_merge_title">Merge PDFs</string>
+    <string name="tool_merge_desc">Combine multiple PDF documents in custom order into a single file.</string>
+    <string name="tool_split_title">Split / Extract Pages</string>
+    <string name="tool_split_desc">Extract specific pages or page ranges (e.g., 1-2, 4) into a new PDF.</string>
+    <string name="tool_rotate_title">Rotate PDF Pages</string>
+    <string name="tool_rotate_desc">Rotate all pages or a specific page by 90°, 180°, or 270° and save.</string>
+    <string name="tool_delete_pages_title">Delete Pages</string>
+    <string name="tool_delete_pages_desc">Remove unwanted pages from a document and export a clean copy.</string>
+    <string name="tool_pdf_to_text_title">Extract Text from PDF</string>
+    <string name="tool_pdf_to_text_desc">Extract readable text from text-based PDFs to copy or share.</string>
+
+    <string name="tool_roadmap_card_title">Phases 2–5 Modules</string>
+    <string name="tool_roadmap_card_desc">Annotation &amp; Editor Suite (Phase 2), Password Encryption &amp; Compression (Phase 3), CameraX Scanner, ML Kit Arabic/English OCR &amp; Signatures (Phase 4), and Secure AI Document Assistant (Phase 5).</string>
+
+    <!-- Tool Dialogs -->
+    <string name="create_pdf_doc_title_label">Document Title / File Name</string>
+    <string name="create_pdf_body_label">Document Content (leave blank for empty page)</string>
+    <string name="create_pdf_page_size">Page Size</string>
+    <string name="create_pdf_orientation">Orientation</string>
+    <string name="orientation_portrait">Portrait</string>
+    <string name="orientation_landscape">Landscape</string>
+    <string name="merge_select_hint">Select at least 2 PDFs and adjust order:</string>
+    <string name="merge_output_name">Merged File Name</string>
+    <string name="split_select_pdf">Choose Source PDF</string>
+    <string name="split_range_hint">Page range (e.g. 1-2, 4)</string>
+    <string name="rotate_angle_label">Rotation Angle</string>
+    <string name="rotate_all_pages">All Pages</string>
+    <string name="rotate_single_page">Single Page</string>
+    <string name="delete_pages_hint">Pages to remove (e.g. 2, 4)</string>
+    <string name="pdf_to_text_empty">No selectable text layer was detected in this document. It may be a scanned image PDF (OCR coming in Phase 4).</string>
+
+    <!-- Reader Screen -->
+    <string name="reader_page_indicator">%1$d / %2$d</string>
+    <string name="reader_mode_continuous">Continuous</string>
+    <string name="reader_mode_single">Single Page</string>
+    <string name="reader_zoom_fit_width">Fit Width</string>
+    <string name="reader_zoom_fit_page">Fit Page</string>
+    <string name="reader_zoom_in">Zoom in</string>
+    <string name="reader_zoom_out">Zoom out</string>
+    <string name="reader_rotate">Rotate view</string>
+    <string name="reader_search_hint">Search inside PDF…</string>
+    <string name="reader_search_matches">%1$d pages match</string>
+    <string name="reader_search_no_match">No text matches found</string>
+    <string name="reader_bookmark_add">Add Bookmark</string>
+    <string name="reader_bookmark_label_hint">Bookmark title</string>
+    <string name="reader_bookmark_note_hint">Optional note</string>
+    <string name="reader_copy_page_text">Page Text</string>
+    <string name="reader_go_to_page">Go to Page</string>
+    <string name="reader_password_required">Password Protected PDF</string>
+    <string name="reader_password_desc">Enter the document password to unlock and view this file locally. Passwords are never saved.</string>
+    <string name="reader_password_hint">Document password</string>
+    <string name="reader_info_title">Document Information</string>
+    <string name="reader_info_file_name">File Name</string>
+    <string name="reader_info_pages">Total Pages</string>
+    <string name="reader_info_size">File Size</string>
+    <string name="reader_info_author">Author</string>
+    <string name="reader_info_creator">Creator</string>
+    <string name="reader_info_pdf_title">PDF Title</string>
+    <string name="reader_info_version">PDF Version</string>
+    <string name="reader_info_unknown">Not specified</string>
+
+    <!-- Settings Screen -->
+    <string name="settings_title">Settings</string>
+    <string name="settings_appearance">Appearance</string>
+    <string name="settings_theme_system">System Default</string>
+    <string name="settings_theme_light">Light Mode</string>
+    <string name="settings_theme_dark">Dark Mode</string>
+    <string name="settings_language">Language</string>
+    <string name="settings_lang_system">System Default</string>
+    <string name="settings_lang_en">English</string>
+    <string name="settings_lang_ar">العربية (Arabic RTL)</string>
+    <string name="settings_reading">Reading Preferences</string>
+    <string name="settings_default_view">Default Viewing Mode</string>
+    <string name="settings_default_zoom">Default Zoom</string>
+    <string name="settings_keep_screen_on">Keep screen awake while reading</string>
+    <string name="settings_storage">Storage &amp; Cache</string>
+    <string name="settings_clear_cache">Clear Thumbnail &amp; Temp Cache</string>
+    <string name="settings_cache_cleared">Temporary cache cleared</string>
+    <string name="settings_privacy_about">Privacy &amp; About KRAS PDF</string>
+    <string name="settings_privacy_statement">Local-first architecture: All PDF reading, indexing, and document tools run 100% on your device with zero unauthorized uploads.</string>
+    <string name="settings_engine_statement">PDF Engine: Android PdfRenderer + Apache PDFBox-Android (Apache License 2.0).</string>
+    <string name="settings_version">Version 1.0.0 (Phase 1 Foundation)</string>
+
+    <!-- Error & Status Messages -->
+    <string name="error_file_not_found">File could not be found or access permission was revoked.</string>
+    <string name="error_corrupted_pdf">This PDF file appears to be corrupted or uses an unsupported format.</string>
+    <string name="error_wrong_password">Incorrect password. Please try again.</string>
+    <string name="error_render_failed">Failed to render this page due to an error or memory limit.</string>
+    <string name="error_operation_failed">Operation failed: %1$s</string>
+    <string name="error_invalid_page_range">Please enter a valid page range within 1–%1$d.</string>
+    <string name="error_cannot_delete_all_pages">A PDF must retain at least 1 page.</string>
+    <string name="msg_imported_success">Imported \"%1$s\"</string>
+    <string name="msg_created_success">Created \"%1$s\"</string>
+    <string name="msg_saved_success">Saved \"%1$s\"</string>
+    <string name="msg_copied_clipboard">Copied text to clipboard</string>
+    <string name="msg_bookmark_saved">Bookmark saved for page %1$d</string>
+</resources>
