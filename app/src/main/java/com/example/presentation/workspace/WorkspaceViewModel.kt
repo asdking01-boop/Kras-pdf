@@ -1,11 +1,17 @@
 package com.example.presentation.workspace
 
+import android.content.Context
 import android.net.Uri
+import androidx.annotation.StringRes
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.example.R
+import com.example.core.FileFormatters
+import com.example.core.PdfShareAndPrint
 import com.example.data.preferences.UserPreferencesRepository
 import com.example.data.repository.DocumentRepository
+import com.example.domain.model.CompressionLevel
 import com.example.domain.model.LanguagePreference
 import com.example.domain.model.LayoutMode
 import com.example.domain.model.PageSizePreset
@@ -13,7 +19,7 @@ import com.example.domain.model.PdfBookmark
 import com.example.domain.model.PdfDocumentItem
 import com.example.domain.model.PdfFolder
 import com.example.domain.model.ReaderViewMode
-import com.example.domain.model.SortOption
+import com.example.domain.model.ReadingColorFilter
 import com.example.domain.model.StorageOverview
 import com.example.domain.model.ThemePreference
 import com.example.domain.model.UserPreferences
@@ -24,10 +30,12 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.io.File
 
 data class WorkspaceUiState(
     val documents: List<PdfDocumentItem> = emptyList(),
@@ -36,12 +44,18 @@ data class WorkspaceUiState(
     val folders: List<PdfFolder> = emptyList(),
     val preferences: UserPreferences = UserPreferences(),
     val storageOverview: StorageOverview = StorageOverview(),
+    val activeFolderFilter: String? = null,
     val isBusy: Boolean = false
 )
 
 sealed class WorkspaceEvent {
-    data class ShowMessage(val message: String) : WorkspaceEvent()
+    data class ShowLocalizedMessage(
+        @StringRes val resId: Int,
+        val formatArgs: List<Any> = emptyList()
+    ) : WorkspaceEvent()
+
     data class OpenDocument(val documentId: Long, val page: Int = -1) : WorkspaceEvent()
+    data class ShareImages(val files: List<File>, val title: String) : WorkspaceEvent()
 }
 
 class WorkspaceViewModel(
@@ -50,14 +64,11 @@ class WorkspaceViewModel(
 ) : ViewModel() {
 
     private val _storageOverview = MutableStateFlow(StorageOverview())
-    private val _isBusy = MutableStateFlow(false)
+    private val _busyCount = MutableStateFlow(0)
+    private val _activeFolderFilter = MutableStateFlow<String?>(null)
 
-    private val _events = MutableSharedFlow<WorkspaceEvent>()
+    private val _events = MutableSharedFlow<WorkspaceEvent>(extraBufferCapacity = 8)
     val events: SharedFlow<WorkspaceEvent> = _events.asSharedFlow()
-
-    val sortOption = MutableStateFlow(SortOption.DATE)
-    val selectedFolder = MutableStateFlow<String?>(null)
-    val searchQuery = MutableStateFlow("")
 
     val uiState: StateFlow<WorkspaceUiState> = combine(
         repository.allDocuments,
@@ -75,8 +86,10 @@ class WorkspaceViewModel(
         )
     }.combine(_storageOverview) { state, storage ->
         state.copy(storageOverview = storage)
-    }.combine(_isBusy) { state, busy ->
-        state.copy(isBusy = busy)
+    }.combine(_activeFolderFilter) { state, folder ->
+        state.copy(activeFolderFilter = folder)
+    }.combine(_busyCount) { state, count ->
+        state.copy(isBusy = count > 0)
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
@@ -87,26 +100,60 @@ class WorkspaceViewModel(
         viewModelScope.launch {
             repository.ensureInitialized()
         }
+        // Only recompute disk storage overview when document count or total file bytes actually change,
+        // avoiding disk walks on every reading-progress update while scrolling a PDF.
         viewModelScope.launch {
-            repository.allDocuments.collect { docs ->
-                _storageOverview.value = repository.computeStorageOverview(docs)
+            repository.allDocuments
+                .distinctUntilChangedBy { docs -> docs.size to docs.sumOf { it.fileSizeBytes } }
+                .collect { docs ->
+                    _storageOverview.value = repository.computeStorageOverview(docs)
+                }
+        }
+    }
+
+    private inline fun runBusyTask(crossinline block: suspend () -> Unit) {
+        viewModelScope.launch {
+            _busyCount.update { it + 1 }
+            try {
+                block()
+            } finally {
+                _busyCount.update { (it - 1).coerceAtLeast(0) }
             }
         }
     }
 
-    fun importPdfFromUri(uri: Uri, openAfterImport: Boolean = false) {
+    fun setActiveFolderFilter(folderName: String?) {
+        _activeFolderFilter.value = folderName
+    }
+
+    fun emitMessage(@StringRes resId: Int, vararg args: Any) {
         viewModelScope.launch {
-            _isBusy.value = true
-            val folder = selectedFolder.value ?: "General"
+            _events.emit(WorkspaceEvent.ShowLocalizedMessage(resId, args.toList()))
+        }
+    }
+
+    fun ensureThumbnail(document: PdfDocumentItem) {
+        viewModelScope.launch {
+            repository.ensureThumbnail(document)
+        }
+    }
+
+    fun importPdfFromUri(uri: Uri, openAfterImport: Boolean = false) {
+        runBusyTask {
+            val folder = _activeFolderFilter.value ?: "General"
             val result = repository.importFromUri(uri, folderName = folder)
-            _isBusy.value = false
             result.onSuccess { doc ->
-                _events.emit(WorkspaceEvent.ShowMessage("Imported ${doc.displayName}"))
+                _events.emit(WorkspaceEvent.ShowLocalizedMessage(R.string.msg_imported_success, listOf(doc.displayName)))
                 if (openAfterImport) {
                     _events.emit(WorkspaceEvent.OpenDocument(doc.id))
                 }
             }.onFailure { err ->
-                _events.emit(WorkspaceEvent.ShowMessage(err.localizedMessage ?: "Failed to import PDF"))
+                _events.emit(
+                    WorkspaceEvent.ShowLocalizedMessage(
+                        R.string.error_operation_failed,
+                        listOf(err.localizedMessage ?: "PDF")
+                    )
+                )
             }
         }
     }
@@ -118,15 +165,19 @@ class WorkspaceViewModel(
         landscape: Boolean = false
     ) {
         if (uris.isEmpty()) return
-        viewModelScope.launch {
-            _isBusy.value = true
-            val result = repository.createPdfFromImages(title, uris, pageSize, landscape)
-            _isBusy.value = false
+        runBusyTask {
+            val folder = _activeFolderFilter.value ?: "General"
+            val result = repository.createPdfFromImages(title, uris, pageSize, landscape, folderName = folder)
             result.onSuccess { doc ->
-                _events.emit(WorkspaceEvent.ShowMessage("Created ${doc.displayName}"))
+                _events.emit(WorkspaceEvent.ShowLocalizedMessage(R.string.msg_created_success, listOf(doc.displayName)))
                 _events.emit(WorkspaceEvent.OpenDocument(doc.id))
             }.onFailure { err ->
-                _events.emit(WorkspaceEvent.ShowMessage(err.localizedMessage ?: "Failed to create PDF"))
+                _events.emit(
+                    WorkspaceEvent.ShowLocalizedMessage(
+                        R.string.error_operation_failed,
+                        listOf(err.localizedMessage ?: "Images")
+                    )
+                )
             }
         }
     }
@@ -137,84 +188,234 @@ class WorkspaceViewModel(
         pageSize: PageSizePreset,
         landscape: Boolean
     ) {
-        viewModelScope.launch {
-            _isBusy.value = true
-            val result = repository.createTextOrBlankPdf(title, body, pageSize, landscape)
-            _isBusy.value = false
+        runBusyTask {
+            val folder = _activeFolderFilter.value ?: "General"
+            val result = repository.createTextOrBlankPdf(title, body, pageSize, landscape, folderName = folder)
             result.onSuccess { doc ->
-                _events.emit(WorkspaceEvent.ShowMessage("Created ${doc.displayName}"))
+                _events.emit(WorkspaceEvent.ShowLocalizedMessage(R.string.msg_created_success, listOf(doc.displayName)))
                 _events.emit(WorkspaceEvent.OpenDocument(doc.id))
             }.onFailure { err ->
-                _events.emit(WorkspaceEvent.ShowMessage(err.localizedMessage ?: "Failed to create PDF"))
+                _events.emit(
+                    WorkspaceEvent.ShowLocalizedMessage(
+                        R.string.error_operation_failed,
+                        listOf(err.localizedMessage ?: "Create")
+                    )
+                )
             }
         }
     }
 
     fun mergeDocuments(docs: List<PdfDocumentItem>, outputName: String) {
-        viewModelScope.launch {
-            _isBusy.value = true
-            val result = repository.mergeDocuments(docs, outputName)
-            _isBusy.value = false
+        runBusyTask {
+            val folder = _activeFolderFilter.value ?: "General"
+            val result = repository.mergeDocuments(docs, outputName, folderName = folder)
             result.onSuccess { merged ->
-                _events.emit(WorkspaceEvent.ShowMessage("Saved ${merged.displayName}"))
+                _events.emit(WorkspaceEvent.ShowLocalizedMessage(R.string.msg_saved_success, listOf(merged.displayName)))
                 _events.emit(WorkspaceEvent.OpenDocument(merged.id))
             }.onFailure { err ->
-                _events.emit(WorkspaceEvent.ShowMessage(err.localizedMessage ?: "Merge failed"))
+                _events.emit(
+                    WorkspaceEvent.ShowLocalizedMessage(
+                        R.string.error_operation_failed,
+                        listOf(err.localizedMessage ?: "Merge")
+                    )
+                )
             }
         }
     }
 
     fun splitExtractPages(source: PdfDocumentItem, pageIndicesZeroBased: List<Int>, outputName: String) {
-        viewModelScope.launch {
-            _isBusy.value = true
+        runBusyTask {
             val result = repository.splitExtractPages(source, pageIndicesZeroBased, outputName)
-            _isBusy.value = false
             result.onSuccess { doc ->
-                _events.emit(WorkspaceEvent.ShowMessage("Saved ${doc.displayName}"))
+                _events.emit(WorkspaceEvent.ShowLocalizedMessage(R.string.msg_saved_success, listOf(doc.displayName)))
                 _events.emit(WorkspaceEvent.OpenDocument(doc.id))
             }.onFailure { err ->
-                _events.emit(WorkspaceEvent.ShowMessage(err.localizedMessage ?: "Split failed"))
+                _events.emit(
+                    WorkspaceEvent.ShowLocalizedMessage(
+                        R.string.error_operation_failed,
+                        listOf(err.localizedMessage ?: "Split")
+                    )
+                )
+            }
+        }
+    }
+
+    fun reorderPages(source: PdfDocumentItem, newOrderZeroBased: List<Int>, outputName: String) {
+        runBusyTask {
+            val result = repository.reorderDocumentPages(source, newOrderZeroBased, outputName)
+            result.onSuccess { doc ->
+                _events.emit(WorkspaceEvent.ShowLocalizedMessage(R.string.msg_saved_success, listOf(doc.displayName)))
+                _events.emit(WorkspaceEvent.OpenDocument(doc.id))
+            }.onFailure { err ->
+                _events.emit(
+                    WorkspaceEvent.ShowLocalizedMessage(
+                        R.string.error_operation_failed,
+                        listOf(err.localizedMessage ?: "Reorder")
+                    )
+                )
             }
         }
     }
 
     fun rotateDocument(source: PdfDocumentItem, angleDegrees: Int, targetPageZeroBased: Int?) {
-        viewModelScope.launch {
-            _isBusy.value = true
+        runBusyTask {
             val result = repository.rotateDocument(source, angleDegrees, targetPageZeroBased)
-            _isBusy.value = false
             result.onSuccess { doc ->
-                _events.emit(WorkspaceEvent.ShowMessage("Saved ${doc.displayName}"))
+                _events.emit(WorkspaceEvent.ShowLocalizedMessage(R.string.msg_saved_success, listOf(doc.displayName)))
                 _events.emit(WorkspaceEvent.OpenDocument(doc.id))
             }.onFailure { err ->
-                _events.emit(WorkspaceEvent.ShowMessage(err.localizedMessage ?: "Rotate failed"))
+                _events.emit(
+                    WorkspaceEvent.ShowLocalizedMessage(
+                        R.string.error_operation_failed,
+                        listOf(err.localizedMessage ?: "Rotate")
+                    )
+                )
             }
         }
     }
 
     fun deletePages(source: PdfDocumentItem, pagesToDeleteZeroBased: Set<Int>) {
-        viewModelScope.launch {
-            _isBusy.value = true
+        runBusyTask {
             val result = repository.deletePagesFromDocument(source, pagesToDeleteZeroBased)
-            _isBusy.value = false
             result.onSuccess { doc ->
-                _events.emit(WorkspaceEvent.ShowMessage("Saved ${doc.displayName}"))
+                _events.emit(WorkspaceEvent.ShowLocalizedMessage(R.string.msg_saved_success, listOf(doc.displayName)))
                 _events.emit(WorkspaceEvent.OpenDocument(doc.id))
             }.onFailure { err ->
-                _events.emit(WorkspaceEvent.ShowMessage(err.localizedMessage ?: "Delete pages failed"))
+                _events.emit(
+                    WorkspaceEvent.ShowLocalizedMessage(
+                        R.string.error_operation_failed,
+                        listOf(err.localizedMessage ?: "Delete")
+                    )
+                )
+            }
+        }
+    }
+
+    fun compressDocument(source: PdfDocumentItem, level: CompressionLevel) {
+        runBusyTask {
+            val result = repository.compressDocument(source, level)
+            result.onSuccess { outcome ->
+                _events.emit(
+                    WorkspaceEvent.ShowLocalizedMessage(
+                        R.string.msg_compressed_success,
+                        listOf(
+                            FileFormatters.formatFileSize(outcome.originalBytes),
+                            FileFormatters.formatFileSize(outcome.compressedBytes),
+                            outcome.savedPercent
+                        )
+                    )
+                )
+                _events.emit(WorkspaceEvent.OpenDocument(outcome.document.id))
+            }.onFailure { err ->
+                _events.emit(
+                    WorkspaceEvent.ShowLocalizedMessage(
+                        R.string.error_operation_failed,
+                        listOf(err.localizedMessage ?: "Compress")
+                    )
+                )
+            }
+        }
+    }
+
+    fun protectDocument(source: PdfDocumentItem, password: String) {
+        runBusyTask {
+            val result = repository.protectDocument(source, password)
+            result.onSuccess { doc ->
+                _events.emit(WorkspaceEvent.ShowLocalizedMessage(R.string.msg_saved_success, listOf(doc.displayName)))
+            }.onFailure { err ->
+                _events.emit(
+                    WorkspaceEvent.ShowLocalizedMessage(
+                        R.string.error_operation_failed,
+                        listOf(err.localizedMessage ?: "Protect")
+                    )
+                )
+            }
+        }
+    }
+
+    fun unlockDocument(source: PdfDocumentItem, password: String) {
+        runBusyTask {
+            val result = repository.unlockDocument(source, password)
+            result.onSuccess { doc ->
+                _events.emit(WorkspaceEvent.ShowLocalizedMessage(R.string.msg_saved_success, listOf(doc.displayName)))
+                _events.emit(WorkspaceEvent.OpenDocument(doc.id))
+            }.onFailure { err ->
+                _events.emit(
+                    WorkspaceEvent.ShowLocalizedMessage(
+                        R.string.error_wrong_password
+                    )
+                )
+            }
+        }
+    }
+
+    fun watermarkDocument(
+        source: PdfDocumentItem,
+        watermarkText: String,
+        opacity: Float,
+        addPageNumbers: Boolean
+    ) {
+        runBusyTask {
+            val result = repository.watermarkDocument(source, watermarkText, opacity, addPageNumbers)
+            result.onSuccess { doc ->
+                _events.emit(WorkspaceEvent.ShowLocalizedMessage(R.string.msg_saved_success, listOf(doc.displayName)))
+                _events.emit(WorkspaceEvent.OpenDocument(doc.id))
+            }.onFailure { err ->
+                _events.emit(
+                    WorkspaceEvent.ShowLocalizedMessage(
+                        R.string.error_operation_failed,
+                        listOf(err.localizedMessage ?: "Watermark")
+                    )
+                )
+            }
+        }
+    }
+
+    fun exportPagesToImages(source: PdfDocumentItem, pageIndicesZeroBased: List<Int>) {
+        runBusyTask {
+            val result = repository.exportPagesToImages(source, pageIndicesZeroBased)
+            result.onSuccess { files ->
+                _events.emit(WorkspaceEvent.ShowLocalizedMessage(R.string.msg_images_exported, listOf(files.size)))
+                _events.emit(WorkspaceEvent.ShareImages(files, source.displayName))
+            }.onFailure { err ->
+                _events.emit(
+                    WorkspaceEvent.ShowLocalizedMessage(
+                        R.string.error_operation_failed,
+                        listOf(err.localizedMessage ?: "Export")
+                    )
+                )
+            }
+        }
+    }
+
+    fun exportDocumentToDevice(context: Context, document: PdfDocumentItem, targetUri: Uri) {
+        runBusyTask {
+            val result = PdfShareAndPrint.exportPdfToUri(context, File(document.localPath), targetUri)
+            result.onSuccess {
+                _events.emit(WorkspaceEvent.ShowLocalizedMessage(R.string.msg_exported_success))
+            }.onFailure { err ->
+                _events.emit(
+                    WorkspaceEvent.ShowLocalizedMessage(
+                        R.string.error_operation_failed,
+                        listOf(err.localizedMessage ?: "Export")
+                    )
+                )
             }
         }
     }
 
     fun extractAllText(source: PdfDocumentItem, onResult: (String) -> Unit) {
-        viewModelScope.launch {
-            _isBusy.value = true
-            val result = repository.pdfEngine.extractAllText(java.io.File(source.localPath))
-            _isBusy.value = false
+        runBusyTask {
+            val result = repository.pdfEngine.extractAllText(File(source.localPath))
             result.onSuccess { text ->
                 onResult(text)
             }.onFailure { err ->
-                _events.emit(WorkspaceEvent.ShowMessage(err.localizedMessage ?: "Extraction failed"))
+                _events.emit(
+                    WorkspaceEvent.ShowLocalizedMessage(
+                        R.string.error_operation_failed,
+                        listOf(err.localizedMessage ?: "Text")
+                    )
+                )
             }
         }
     }
@@ -228,17 +429,27 @@ class WorkspaceViewModel(
     fun renameDocument(document: PdfDocumentItem, newName: String) {
         viewModelScope.launch {
             repository.renameDocument(document, newName).onFailure { err ->
-                _events.emit(WorkspaceEvent.ShowMessage(err.localizedMessage ?: "Rename failed"))
+                _events.emit(
+                    WorkspaceEvent.ShowLocalizedMessage(
+                        R.string.error_operation_failed,
+                        listOf(err.localizedMessage ?: "Rename")
+                    )
+                )
             }
         }
     }
 
     fun duplicateDocument(document: PdfDocumentItem) {
-        viewModelScope.launch {
+        runBusyTask {
             repository.duplicateDocument(document).onSuccess { copy ->
-                _events.emit(WorkspaceEvent.ShowMessage("Created ${copy.displayName}"))
+                _events.emit(WorkspaceEvent.ShowLocalizedMessage(R.string.msg_created_success, listOf(copy.displayName)))
             }.onFailure { err ->
-                _events.emit(WorkspaceEvent.ShowMessage(err.localizedMessage ?: "Duplicate failed"))
+                _events.emit(
+                    WorkspaceEvent.ShowLocalizedMessage(
+                        R.string.error_operation_failed,
+                        listOf(err.localizedMessage ?: "Duplicate")
+                    )
+                )
             }
         }
     }
@@ -279,6 +490,15 @@ class WorkspaceViewModel(
         }
     }
 
+    fun deleteFolder(name: String) {
+        viewModelScope.launch {
+            if (_activeFolderFilter.value == name) {
+                _activeFolderFilter.value = null
+            }
+            repository.deleteFolder(name)
+        }
+    }
+
     fun deleteBookmark(bookmarkId: Long) {
         viewModelScope.launch {
             repository.deleteBookmark(bookmarkId)
@@ -305,15 +525,19 @@ class WorkspaceViewModel(
         viewModelScope.launch { preferencesRepository.setDefaultZoom(zoom) }
     }
 
+    fun setReadingFilter(filter: ReadingColorFilter) {
+        viewModelScope.launch { preferencesRepository.setReadingFilter(filter) }
+    }
+
     fun setKeepScreenOn(enabled: Boolean) {
         viewModelScope.launch { preferencesRepository.setKeepScreenOn(enabled) }
     }
 
-    fun clearCache(clearedMessage: String) {
-        viewModelScope.launch {
+    fun clearCache() {
+        runBusyTask {
             repository.clearCache()
             _storageOverview.value = repository.computeStorageOverview(uiState.value.documents)
-            _events.emit(WorkspaceEvent.ShowMessage(clearedMessage))
+            _events.emit(WorkspaceEvent.ShowLocalizedMessage(R.string.settings_cache_cleared))
         }
     }
 

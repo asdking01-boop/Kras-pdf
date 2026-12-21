@@ -24,18 +24,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowDownward
-import androidx.compose.material.icons.filled.ArrowUpward
-import androidx.compose.material.icons.filled.CallSplit
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.DeleteSweep
-import androidx.compose.material.icons.filled.Image
-import androidx.compose.material.icons.filled.MergeType
-import androidx.compose.material.icons.filled.NoteAdd
-import androidx.compose.material.icons.filled.RotateRight
-import androidx.compose.material.icons.filled.TextSnippet
-import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -45,13 +35,17 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -64,13 +58,17 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.core.FileFormatters
+import com.example.domain.model.CompressionLevel
 import com.example.domain.model.PageSizePreset
 import com.example.domain.model.PdfDocumentItem
 import com.example.presentation.workspace.WorkspaceUiState
+import com.example.ui.icons.KrasIcons
+import kotlin.math.roundToInt
 
 enum class ActiveToolDialog {
     NONE,
@@ -78,8 +76,14 @@ enum class ActiveToolDialog {
     MERGE,
     SPLIT,
     ROTATE,
+    REORDER,
     DELETE_PAGES,
-    EXTRACT_TEXT
+    EXTRACT_TEXT,
+    COMPRESS,
+    PROTECT,
+    UNLOCK,
+    WATERMARK,
+    PDF_TO_IMAGES
 }
 
 @Composable
@@ -91,9 +95,16 @@ fun ToolsScreen(
     onCreateTextOrBlankPdf: (String, String, PageSizePreset, Boolean) -> Unit,
     onMergePdfs: (List<PdfDocumentItem>, String) -> Unit,
     onSplitExtractPages: (PdfDocumentItem, List<Int>, String) -> Unit,
+    onReorderPages: (PdfDocumentItem, List<Int>, String) -> Unit,
     onRotatePdf: (PdfDocumentItem, Int, Int?) -> Unit,
     onDeletePages: (PdfDocumentItem, Set<Int>) -> Unit,
     onExtractAllText: (PdfDocumentItem, (String) -> Unit) -> Unit,
+    onCompressPdf: (PdfDocumentItem, CompressionLevel) -> Unit,
+    onProtectPdf: (PdfDocumentItem, String) -> Unit,
+    onUnlockPdf: (PdfDocumentItem, String) -> Unit,
+    onWatermarkPdf: (PdfDocumentItem, String, Float, Boolean) -> Unit,
+    onExportPdfToImages: (PdfDocumentItem, List<Int>) -> Unit,
+    onTextCopied: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -132,17 +143,12 @@ fun ToolsScreen(
             }
 
             item(key = "section_create") {
-                Text(
-                    text = context.getString(R.string.tools_section_create),
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(top = 6.dp)
-                )
+                SectionLabel(context.getString(R.string.tools_section_create))
             }
 
             item(key = "tool_create_text") {
                 ToolActionCard(
-                    icon = Icons.Filled.NoteAdd,
+                    icon = KrasIcons.NoteAdd,
                     title = context.getString(R.string.tool_create_text_title),
                     description = context.getString(R.string.tool_create_text_desc),
                     onClick = { activeDialog = ActiveToolDialog.CREATE_TEXT },
@@ -152,7 +158,7 @@ fun ToolsScreen(
 
             item(key = "tool_images_pdf") {
                 ToolActionCard(
-                    icon = Icons.Filled.Image,
+                    icon = KrasIcons.Image,
                     title = context.getString(R.string.tool_images_pdf_title),
                     description = context.getString(R.string.tool_images_pdf_desc),
                     onClick = onPickImagesForPdf,
@@ -160,9 +166,19 @@ fun ToolsScreen(
                 )
             }
 
+            item(key = "tool_pdf_to_images") {
+                ToolActionCard(
+                    icon = KrasIcons.PhotoLibrary,
+                    title = context.getString(R.string.tool_pdf_to_images_title),
+                    description = context.getString(R.string.tool_pdf_to_images_desc),
+                    onClick = { activeDialog = ActiveToolDialog.PDF_TO_IMAGES },
+                    modifier = Modifier.testTag("tool_pdf_to_images_card")
+                )
+            }
+
             item(key = "tool_pdf_to_text") {
                 ToolActionCard(
-                    icon = Icons.Filled.TextSnippet,
+                    icon = KrasIcons.TextSnippet,
                     title = context.getString(R.string.tool_pdf_to_text_title),
                     description = context.getString(R.string.tool_pdf_to_text_desc),
                     onClick = { activeDialog = ActiveToolDialog.EXTRACT_TEXT },
@@ -171,17 +187,12 @@ fun ToolsScreen(
             }
 
             item(key = "section_organize") {
-                Text(
-                    text = context.getString(R.string.tools_section_organize),
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(top = 8.dp)
-                )
+                SectionLabel(context.getString(R.string.tools_section_organize))
             }
 
             item(key = "tool_merge") {
                 ToolActionCard(
-                    icon = Icons.Filled.MergeType,
+                    icon = KrasIcons.MergeType,
                     title = context.getString(R.string.tool_merge_title),
                     description = context.getString(R.string.tool_merge_desc),
                     onClick = { activeDialog = ActiveToolDialog.MERGE },
@@ -191,7 +202,7 @@ fun ToolsScreen(
 
             item(key = "tool_split") {
                 ToolActionCard(
-                    icon = Icons.Filled.CallSplit,
+                    icon = KrasIcons.CallSplit,
                     title = context.getString(R.string.tool_split_title),
                     description = context.getString(R.string.tool_split_desc),
                     onClick = { activeDialog = ActiveToolDialog.SPLIT },
@@ -199,9 +210,19 @@ fun ToolsScreen(
                 )
             }
 
+            item(key = "tool_reorder") {
+                ToolActionCard(
+                    icon = KrasIcons.SwapVert,
+                    title = context.getString(R.string.tool_reorder_title),
+                    description = context.getString(R.string.tool_reorder_desc),
+                    onClick = { activeDialog = ActiveToolDialog.REORDER },
+                    modifier = Modifier.testTag("tool_reorder_card")
+                )
+            }
+
             item(key = "tool_rotate") {
                 ToolActionCard(
-                    icon = Icons.Filled.RotateRight,
+                    icon = KrasIcons.RotateRight,
                     title = context.getString(R.string.tool_rotate_title),
                     description = context.getString(R.string.tool_rotate_desc),
                     onClick = { activeDialog = ActiveToolDialog.ROTATE },
@@ -211,11 +232,55 @@ fun ToolsScreen(
 
             item(key = "tool_delete_pages") {
                 ToolActionCard(
-                    icon = Icons.Filled.DeleteSweep,
+                    icon = KrasIcons.DeleteSweep,
                     title = context.getString(R.string.tool_delete_pages_title),
                     description = context.getString(R.string.tool_delete_pages_desc),
                     onClick = { activeDialog = ActiveToolDialog.DELETE_PAGES },
                     modifier = Modifier.testTag("tool_delete_pages_card")
+                )
+            }
+
+            item(key = "tool_watermark") {
+                ToolActionCard(
+                    icon = KrasIcons.Watermark,
+                    title = context.getString(R.string.tool_watermark_title),
+                    description = context.getString(R.string.tool_watermark_desc),
+                    onClick = { activeDialog = ActiveToolDialog.WATERMARK },
+                    modifier = Modifier.testTag("tool_watermark_card")
+                )
+            }
+
+            item(key = "section_security") {
+                SectionLabel(context.getString(R.string.tools_section_security))
+            }
+
+            item(key = "tool_compress") {
+                ToolActionCard(
+                    icon = KrasIcons.Compress,
+                    title = context.getString(R.string.tool_compress_title),
+                    description = context.getString(R.string.tool_compress_desc),
+                    onClick = { activeDialog = ActiveToolDialog.COMPRESS },
+                    modifier = Modifier.testTag("tool_compress_card")
+                )
+            }
+
+            item(key = "tool_protect") {
+                ToolActionCard(
+                    icon = Icons.Filled.Lock,
+                    title = context.getString(R.string.tool_protect_title),
+                    description = context.getString(R.string.tool_protect_desc),
+                    onClick = { activeDialog = ActiveToolDialog.PROTECT },
+                    modifier = Modifier.testTag("tool_protect_card")
+                )
+            }
+
+            item(key = "tool_unlock") {
+                ToolActionCard(
+                    icon = KrasIcons.LockOpen,
+                    title = context.getString(R.string.tool_unlock_title),
+                    description = context.getString(R.string.tool_unlock_desc),
+                    onClick = { activeDialog = ActiveToolDialog.UNLOCK },
+                    modifier = Modifier.testTag("tool_unlock_card")
                 )
             }
 
@@ -235,7 +300,7 @@ fun ToolsScreen(
                         verticalAlignment = Alignment.Top
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.AutoAwesome,
+                            imageVector = KrasIcons.AutoAwesome,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(22.dp)
@@ -263,7 +328,10 @@ fun ToolsScreen(
         }
     }
 
-    // Active Tool Dialogs
+    val unencryptedDocs = remember(uiState.documents) {
+        uiState.documents.filter { !it.isPasswordProtected }
+    }
+
     when (activeDialog) {
         ActiveToolDialog.CREATE_TEXT -> {
             CreateTextPdfDialog(
@@ -277,7 +345,7 @@ fun ToolsScreen(
 
         ActiveToolDialog.MERGE -> {
             MergePdfsDialog(
-                documents = uiState.documents.filter { !it.isPasswordProtected },
+                documents = unencryptedDocs,
                 onDismiss = { activeDialog = ActiveToolDialog.NONE },
                 onMerge = { docs, outputName ->
                     onMergePdfs(docs, outputName)
@@ -288,7 +356,7 @@ fun ToolsScreen(
 
         ActiveToolDialog.SPLIT -> {
             SplitPdfDialog(
-                documents = uiState.documents.filter { !it.isPasswordProtected && it.pageCount > 0 },
+                documents = unencryptedDocs.filter { it.pageCount > 0 },
                 onDismiss = { activeDialog = ActiveToolDialog.NONE },
                 onSplit = { doc, indices, outName ->
                     onSplitExtractPages(doc, indices, outName)
@@ -297,9 +365,20 @@ fun ToolsScreen(
             )
         }
 
+        ActiveToolDialog.REORDER -> {
+            ReorderPagesDialog(
+                documents = unencryptedDocs.filter { it.pageCount > 1 },
+                onDismiss = { activeDialog = ActiveToolDialog.NONE },
+                onReorder = { doc, order, outName ->
+                    onReorderPages(doc, order, outName)
+                    activeDialog = ActiveToolDialog.NONE
+                }
+            )
+        }
+
         ActiveToolDialog.ROTATE -> {
             RotatePdfDialog(
-                documents = uiState.documents.filter { !it.isPasswordProtected && it.pageCount > 0 },
+                documents = unencryptedDocs.filter { it.pageCount > 0 },
                 onDismiss = { activeDialog = ActiveToolDialog.NONE },
                 onRotate = { doc, angle, targetPage ->
                     onRotatePdf(doc, angle, targetPage)
@@ -310,7 +389,7 @@ fun ToolsScreen(
 
         ActiveToolDialog.DELETE_PAGES -> {
             DeletePagesDialog(
-                documents = uiState.documents.filter { !it.isPasswordProtected && it.pageCount > 1 },
+                documents = unencryptedDocs.filter { it.pageCount > 1 },
                 onDismiss = { activeDialog = ActiveToolDialog.NONE },
                 onDelete = { doc, pages ->
                     onDeletePages(doc, pages)
@@ -322,13 +401,68 @@ fun ToolsScreen(
         ActiveToolDialog.EXTRACT_TEXT -> {
             PickSinglePdfDialog(
                 title = context.getString(R.string.tool_pdf_to_text_title),
-                documents = uiState.documents.filter { !it.isPasswordProtected },
+                documents = unencryptedDocs,
                 onDismiss = { activeDialog = ActiveToolDialog.NONE },
                 onPick = { doc ->
                     activeDialog = ActiveToolDialog.NONE
                     onExtractAllText(doc) { extracted ->
                         extractedTextDialogContent = doc.displayName to extracted
                     }
+                }
+            )
+        }
+
+        ActiveToolDialog.COMPRESS -> {
+            CompressPdfDialog(
+                documents = unencryptedDocs,
+                onDismiss = { activeDialog = ActiveToolDialog.NONE },
+                onCompress = { doc, level ->
+                    onCompressPdf(doc, level)
+                    activeDialog = ActiveToolDialog.NONE
+                }
+            )
+        }
+
+        ActiveToolDialog.PROTECT -> {
+            ProtectPdfDialog(
+                documents = unencryptedDocs,
+                onDismiss = { activeDialog = ActiveToolDialog.NONE },
+                onProtect = { doc, password ->
+                    onProtectPdf(doc, password)
+                    activeDialog = ActiveToolDialog.NONE
+                }
+            )
+        }
+
+        ActiveToolDialog.UNLOCK -> {
+            UnlockPdfDialog(
+                documents = uiState.documents.filter { it.isPasswordProtected },
+                onDismiss = { activeDialog = ActiveToolDialog.NONE },
+                onUnlock = { doc, password ->
+                    onUnlockPdf(doc, password)
+                    activeDialog = ActiveToolDialog.NONE
+                }
+            )
+        }
+
+        ActiveToolDialog.WATERMARK -> {
+            WatermarkPdfDialog(
+                documents = unencryptedDocs.filter { it.pageCount > 0 },
+                onDismiss = { activeDialog = ActiveToolDialog.NONE },
+                onApply = { doc, text, opacity, pageNums ->
+                    onWatermarkPdf(doc, text, opacity, pageNums)
+                    activeDialog = ActiveToolDialog.NONE
+                }
+            )
+        }
+
+        ActiveToolDialog.PDF_TO_IMAGES -> {
+            PdfToImagesDialog(
+                documents = unencryptedDocs.filter { it.pageCount > 0 },
+                onDismiss = { activeDialog = ActiveToolDialog.NONE },
+                onExport = { doc, indices ->
+                    onExportPdfToImages(doc, indices)
+                    activeDialog = ActiveToolDialog.NONE
                 }
             )
         }
@@ -366,8 +500,9 @@ fun ToolsScreen(
                         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                         cm.setPrimaryClip(ClipData.newPlainText(docName, text))
                         extractedTextDialogContent = null
+                        onTextCopied()
                     }) {
-                        Icon(Icons.Filled.ContentCopy, null, modifier = Modifier.size(16.dp))
+                        Icon(KrasIcons.ContentCopy, null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(context.getString(R.string.action_copy))
                     }
@@ -380,6 +515,40 @@ fun ToolsScreen(
             }
         )
     }
+}
+
+@Composable
+private fun SectionLabel(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.titleSmall,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(top = 8.dp)
+    )
+}
+
+@Composable
+private fun EmptyEligibleDocsHint() {
+    val context = LocalContext.current
+    Text(
+        text = context.getString(R.string.tools_no_eligible_docs),
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(vertical = 8.dp)
+    )
+}
+
+@Composable
+private fun localizedDocLabel(doc: PdfDocumentItem): String {
+    val context = LocalContext.current
+    val pages = if (doc.pageCount == 1) {
+        context.getString(R.string.doc_page_single)
+    } else if (doc.pageCount > 1) {
+        context.getString(R.string.doc_pages_format, doc.pageCount)
+    } else {
+        FileFormatters.formatFileSize(doc.fileSizeBytes)
+    }
+    return "${doc.displayName} ($pages)"
 }
 
 @Composable
@@ -523,60 +692,64 @@ private fun MergePdfsDialog(
         onDismissRequest = onDismiss,
         title = { Text(context.getString(R.string.tool_merge_title)) },
         text = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(340.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text(context.getString(R.string.merge_select_hint), style = MaterialTheme.typography.bodySmall)
-                OutlinedTextField(
-                    value = outputName,
-                    onValueChange = { outputName = it },
-                    label = { Text(context.getString(R.string.merge_output_name)) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                documents.forEach { doc ->
-                    val idx = selectedOrder.indexOfFirst { it.id == doc.id }
-                    val isSelected = idx >= 0
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable {
-                                if (isSelected) selectedOrder.removeAt(idx) else selectedOrder.add(doc)
+            if (documents.size < 2) {
+                EmptyEligibleDocsHint()
+            } else {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(340.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(context.getString(R.string.merge_select_hint), style = MaterialTheme.typography.bodySmall)
+                    OutlinedTextField(
+                        value = outputName,
+                        onValueChange = { outputName = it },
+                        label = { Text(context.getString(R.string.merge_output_name)) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    documents.forEach { doc ->
+                        val idx = selectedOrder.indexOfFirst { it.id == doc.id }
+                        val isSelected = idx >= 0
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    if (isSelected) selectedOrder.removeAt(idx) else selectedOrder.add(doc)
+                                }
+                                .padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Checkbox(
+                                checked = isSelected,
+                                onCheckedChange = { checked ->
+                                    if (checked && !isSelected) selectedOrder.add(doc)
+                                    else if (!checked && isSelected) selectedOrder.removeAt(idx)
+                                }
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(doc.displayName, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+                                if (isSelected) {
+                                    Text("#${idx + 1}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                                }
                             }
-                            .padding(vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Checkbox(
-                            checked = isSelected,
-                            onCheckedChange = { checked ->
-                                if (checked && !isSelected) selectedOrder.add(doc)
-                                else if (!checked && isSelected) selectedOrder.removeAt(idx)
+                            if (isSelected && idx > 0) {
+                                IconButton(onClick = {
+                                    val item = selectedOrder.removeAt(idx)
+                                    selectedOrder.add(idx - 1, item)
+                                }) {
+                                    Icon(KrasIcons.ArrowUpward, contentDescription = null, modifier = Modifier.size(18.dp))
+                                }
                             }
-                        )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(doc.displayName, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
-                            if (isSelected) {
-                                Text("#${idx + 1}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                            }
-                        }
-                        if (isSelected && idx > 0) {
-                            IconButton(onClick = {
-                                val item = selectedOrder.removeAt(idx)
-                                selectedOrder.add(idx - 1, item)
-                            }) {
-                                Icon(Icons.Filled.ArrowUpward, contentDescription = "Move up", modifier = Modifier.size(18.dp))
-                            }
-                        }
-                        if (isSelected && idx < selectedOrder.lastIndex) {
-                            IconButton(onClick = {
-                                val item = selectedOrder.removeAt(idx)
-                                selectedOrder.add(idx + 1, item)
-                            }) {
-                                Icon(Icons.Filled.ArrowDownward, contentDescription = "Move down", modifier = Modifier.size(18.dp))
+                            if (isSelected && idx < selectedOrder.lastIndex) {
+                                IconButton(onClick = {
+                                    val item = selectedOrder.removeAt(idx)
+                                    selectedOrder.add(idx + 1, item)
+                                }) {
+                                    Icon(KrasIcons.ArrowDownward, contentDescription = null, modifier = Modifier.size(18.dp))
+                                }
                             }
                         }
                     }
@@ -613,43 +786,47 @@ private fun SplitPdfDialog(
         onDismissRequest = onDismiss,
         title = { Text(context.getString(R.string.tool_split_title)) },
         text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text(context.getString(R.string.split_select_pdf), style = MaterialTheme.typography.labelMedium)
-                documents.forEach { doc ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { selectedDoc = doc; errorMsg = null },
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        RadioButton(selected = selectedDoc?.id == doc.id, onClick = { selectedDoc = doc })
-                        Text(
-                            text = "${doc.displayName} (${doc.pageCount}p)",
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            style = MaterialTheme.typography.bodyMedium
-                        )
+            if (documents.isEmpty()) {
+                EmptyEligibleDocsHint()
+            } else {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(context.getString(R.string.split_select_pdf), style = MaterialTheme.typography.labelMedium)
+                    documents.forEach { doc ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { selectedDoc = doc; errorMsg = null },
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(selected = selectedDoc?.id == doc.id, onClick = { selectedDoc = doc })
+                            Text(
+                                text = localizedDocLabel(doc),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                        }
                     }
+                    OutlinedTextField(
+                        value = rangeInput,
+                        onValueChange = { rangeInput = it; errorMsg = null },
+                        label = { Text(context.getString(R.string.split_range_hint)) },
+                        isError = errorMsg != null,
+                        supportingText = errorMsg?.let { { Text(it) } },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = outputName,
+                        onValueChange = { outputName = it },
+                        label = { Text(context.getString(R.string.create_pdf_doc_title_label)) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
-                OutlinedTextField(
-                    value = rangeInput,
-                    onValueChange = { rangeInput = it; errorMsg = null },
-                    label = { Text(context.getString(R.string.split_range_hint)) },
-                    isError = errorMsg != null,
-                    supportingText = errorMsg?.let { { Text(it) } },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = outputName,
-                    onValueChange = { outputName = it },
-                    label = { Text(context.getString(R.string.create_pdf_doc_title_label)) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
             }
         },
         confirmButton = {
@@ -663,6 +840,113 @@ private fun SplitPdfDialog(
                     } else {
                         onSplit(doc, parsed, outputName)
                     }
+                }
+            ) {
+                Text(context.getString(R.string.action_save))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(context.getString(R.string.action_cancel)) }
+        }
+    )
+}
+
+@Composable
+private fun ReorderPagesDialog(
+    documents: List<PdfDocumentItem>,
+    onDismiss: () -> Unit,
+    onReorder: (PdfDocumentItem, List<Int>, String) -> Unit
+) {
+    val context = LocalContext.current
+    var selectedDoc by remember { mutableStateOf(documents.firstOrNull()) }
+    val pageOrder = remember(selectedDoc?.id) {
+        mutableStateListOf<Int>().apply {
+            val count = selectedDoc?.pageCount ?: 0
+            addAll(0 until count)
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(context.getString(R.string.tool_reorder_title)) },
+        text = {
+            if (documents.isEmpty()) {
+                EmptyEligibleDocsHint()
+            } else {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(340.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    documents.forEach { doc ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { selectedDoc = doc },
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(selected = selectedDoc?.id == doc.id, onClick = { selectedDoc = doc })
+                            Text(localizedDocLabel(doc), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(context.getString(R.string.reorder_hint), style = MaterialTheme.typography.labelMedium)
+                        OutlinedButton(onClick = { pageOrder.reverse() }) {
+                            Text(context.getString(R.string.reorder_reverse_btn), style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                    pageOrder.forEachIndexed { pos, originalIdx ->
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = context.getString(R.string.bookmark_page_label, originalIdx + 1),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                IconButton(
+                                    enabled = pos > 0,
+                                    onClick = {
+                                        val moved = pageOrder.removeAt(pos)
+                                        pageOrder.add(pos - 1, moved)
+                                    }
+                                ) {
+                                    Icon(KrasIcons.ArrowUpward, contentDescription = null, modifier = Modifier.size(18.dp))
+                                }
+                                IconButton(
+                                    enabled = pos < pageOrder.lastIndex,
+                                    onClick = {
+                                        val moved = pageOrder.removeAt(pos)
+                                        pageOrder.add(pos + 1, moved)
+                                    }
+                                ) {
+                                    Icon(KrasIcons.ArrowDownward, contentDescription = null, modifier = Modifier.size(18.dp))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = selectedDoc != null && pageOrder.isNotEmpty(),
+                onClick = {
+                    val doc = selectedDoc ?: return@Button
+                    val base = doc.displayName.removeSuffix(".pdf").removeSuffix(".PDF")
+                    onReorder(doc, pageOrder.toList(), "${base}_reordered")
                 }
             ) {
                 Text(context.getString(R.string.action_save))
@@ -690,51 +974,55 @@ private fun RotatePdfDialog(
         onDismissRequest = onDismiss,
         title = { Text(context.getString(R.string.tool_rotate_title)) },
         text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                documents.forEach { doc ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { selectedDoc = doc },
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        RadioButton(selected = selectedDoc?.id == doc.id, onClick = { selectedDoc = doc })
-                        Text("${doc.displayName} (${doc.pageCount}p)", maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (documents.isEmpty()) {
+                EmptyEligibleDocsHint()
+            } else {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    documents.forEach { doc ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { selectedDoc = doc },
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(selected = selectedDoc?.id == doc.id, onClick = { selectedDoc = doc })
+                            Text(localizedDocLabel(doc), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
                     }
-                }
-                Text(context.getString(R.string.rotate_angle_label), style = MaterialTheme.typography.labelMedium)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(90, 180, 270).forEach { deg ->
+                    Text(context.getString(R.string.rotate_angle_label), style = MaterialTheme.typography.labelMedium)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(90, 180, 270).forEach { deg ->
+                            FilterChip(
+                                selected = angle == deg,
+                                onClick = { angle = deg },
+                                label = { Text("${deg}°") }
+                            )
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilterChip(
-                            selected = angle == deg,
-                            onClick = { angle = deg },
-                            label = { Text("${deg}°") }
+                            selected = allPages,
+                            onClick = { allPages = true },
+                            label = { Text(context.getString(R.string.rotate_all_pages)) }
+                        )
+                        FilterChip(
+                            selected = !allPages,
+                            onClick = { allPages = false },
+                            label = { Text(context.getString(R.string.rotate_single_page)) }
                         )
                     }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(
-                        selected = allPages,
-                        onClick = { allPages = true },
-                        label = { Text(context.getString(R.string.rotate_all_pages)) }
-                    )
-                    FilterChip(
-                        selected = !allPages,
-                        onClick = { allPages = false },
-                        label = { Text(context.getString(R.string.rotate_single_page)) }
-                    )
-                }
-                if (!allPages) {
-                    OutlinedTextField(
-                        value = singlePageText,
-                        onValueChange = { singlePageText = it.filter { c -> c.isDigit() } },
-                        label = { Text("1–${selectedDoc?.pageCount ?: 1}") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                    if (!allPages) {
+                        OutlinedTextField(
+                            value = singlePageText,
+                            onValueChange = { singlePageText = it },
+                            label = { Text("1–${selectedDoc?.pageCount ?: 1}") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
                 }
             }
         },
@@ -744,7 +1032,8 @@ private fun RotatePdfDialog(
                 onClick = {
                     val doc = selectedDoc ?: return@Button
                     val target = if (allPages) null else {
-                        ((singlePageText.toIntOrNull() ?: 1) - 1).coerceIn(0, (doc.pageCount - 1).coerceAtLeast(0))
+                        val parsed = FileFormatters.normalizeDigits(singlePageText).trim().toIntOrNull() ?: 1
+                        (parsed - 1).coerceIn(0, (doc.pageCount - 1).coerceAtLeast(0))
                     }
                     onRotate(doc, angle, target)
                 }
@@ -773,30 +1062,34 @@ private fun DeletePagesDialog(
         onDismissRequest = onDismiss,
         title = { Text(context.getString(R.string.tool_delete_pages_title)) },
         text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                documents.forEach { doc ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { selectedDoc = doc; errorMsg = null },
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        RadioButton(selected = selectedDoc?.id == doc.id, onClick = { selectedDoc = doc })
-                        Text("${doc.displayName} (${doc.pageCount}p)", maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (documents.isEmpty()) {
+                EmptyEligibleDocsHint()
+            } else {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    documents.forEach { doc ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { selectedDoc = doc; errorMsg = null },
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(selected = selectedDoc?.id == doc.id, onClick = { selectedDoc = doc })
+                            Text(localizedDocLabel(doc), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
                     }
+                    OutlinedTextField(
+                        value = pagesInput,
+                        onValueChange = { pagesInput = it; errorMsg = null },
+                        label = { Text(context.getString(R.string.delete_pages_hint)) },
+                        isError = errorMsg != null,
+                        supportingText = errorMsg?.let { { Text(it) } },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
-                OutlinedTextField(
-                    value = pagesInput,
-                    onValueChange = { pagesInput = it; errorMsg = null },
-                    label = { Text(context.getString(R.string.delete_pages_hint)) },
-                    isError = errorMsg != null,
-                    supportingText = errorMsg?.let { { Text(it) } },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
             }
         },
         confirmButton = {
@@ -822,6 +1115,359 @@ private fun DeletePagesDialog(
 }
 
 @Composable
+private fun CompressPdfDialog(
+    documents: List<PdfDocumentItem>,
+    onDismiss: () -> Unit,
+    onCompress: (PdfDocumentItem, CompressionLevel) -> Unit
+) {
+    val context = LocalContext.current
+    var selectedDoc by remember { mutableStateOf(documents.firstOrNull()) }
+    var level by remember { mutableStateOf(CompressionLevel.BALANCED) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(context.getString(R.string.tool_compress_title)) },
+        text = {
+            if (documents.isEmpty()) {
+                EmptyEligibleDocsHint()
+            } else {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    documents.forEach { doc ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { selectedDoc = doc },
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(selected = selectedDoc?.id == doc.id, onClick = { selectedDoc = doc })
+                            Text(
+                                "${doc.displayName} (${FileFormatters.formatFileSize(doc.fileSizeBytes)})",
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    Text(context.getString(R.string.compress_level_label), style = MaterialTheme.typography.labelMedium)
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(
+                            CompressionLevel.LIGHT to R.string.compress_level_light,
+                            CompressionLevel.BALANCED to R.string.compress_level_balanced,
+                            CompressionLevel.MAXIMUM to R.string.compress_level_max
+                        ).forEach { (preset, labelRes) ->
+                            FilterChip(
+                                selected = level == preset,
+                                onClick = { level = preset },
+                                label = { Text(context.getString(labelRes)) }
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = selectedDoc != null,
+                onClick = { selectedDoc?.let { onCompress(it, level) } }
+            ) {
+                Text(context.getString(R.string.action_confirm))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(context.getString(R.string.action_cancel)) }
+        }
+    )
+}
+
+@Composable
+private fun ProtectPdfDialog(
+    documents: List<PdfDocumentItem>,
+    onDismiss: () -> Unit,
+    onProtect: (PdfDocumentItem, String) -> Unit
+) {
+    val context = LocalContext.current
+    var selectedDoc by remember { mutableStateOf(documents.firstOrNull()) }
+    var password by remember { mutableStateOf("") }
+    var confirmPassword by remember { mutableStateOf("") }
+    var mismatchError by remember { mutableStateOf(false) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(context.getString(R.string.tool_protect_title)) },
+        text = {
+            if (documents.isEmpty()) {
+                EmptyEligibleDocsHint()
+            } else {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    documents.forEach { doc ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { selectedDoc = doc },
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(selected = selectedDoc?.id == doc.id, onClick = { selectedDoc = doc })
+                            Text(doc.displayName, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                    OutlinedTextField(
+                        value = password,
+                        onValueChange = { password = it; mismatchError = false },
+                        label = { Text(context.getString(R.string.protect_password_label)) },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = confirmPassword,
+                        onValueChange = { confirmPassword = it; mismatchError = false },
+                        label = { Text(context.getString(R.string.protect_password_confirm)) },
+                        visualTransformation = PasswordVisualTransformation(),
+                        isError = mismatchError,
+                        supportingText = if (mismatchError) {
+                            { Text(context.getString(R.string.protect_password_mismatch)) }
+                        } else null,
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = selectedDoc != null && password.isNotBlank() && confirmPassword.isNotBlank(),
+                onClick = {
+                    if (password != confirmPassword) {
+                        mismatchError = true
+                    } else {
+                        selectedDoc?.let { onProtect(it, password) }
+                    }
+                }
+            ) {
+                Text(context.getString(R.string.action_save))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(context.getString(R.string.action_cancel)) }
+        }
+    )
+}
+
+@Composable
+private fun UnlockPdfDialog(
+    documents: List<PdfDocumentItem>,
+    onDismiss: () -> Unit,
+    onUnlock: (PdfDocumentItem, String) -> Unit
+) {
+    val context = LocalContext.current
+    var selectedDoc by remember { mutableStateOf(documents.firstOrNull()) }
+    var password by remember { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(context.getString(R.string.tool_unlock_title)) },
+        text = {
+            if (documents.isEmpty()) {
+                EmptyEligibleDocsHint()
+            } else {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    documents.forEach { doc ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { selectedDoc = doc },
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(selected = selectedDoc?.id == doc.id, onClick = { selectedDoc = doc })
+                            Text(doc.displayName, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                    OutlinedTextField(
+                        value = password,
+                        onValueChange = { password = it },
+                        label = { Text(context.getString(R.string.unlock_password_label)) },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = selectedDoc != null && password.isNotEmpty(),
+                onClick = { selectedDoc?.let { onUnlock(it, password) } }
+            ) {
+                Text(context.getString(R.string.action_unlock))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(context.getString(R.string.action_cancel)) }
+        }
+    )
+}
+
+@Composable
+private fun WatermarkPdfDialog(
+    documents: List<PdfDocumentItem>,
+    onDismiss: () -> Unit,
+    onApply: (PdfDocumentItem, String, Float, Boolean) -> Unit
+) {
+    val context = LocalContext.current
+    var selectedDoc by remember { mutableStateOf(documents.firstOrNull()) }
+    var watermarkText by remember { mutableStateOf("") }
+    var opacity by remember { mutableFloatStateOf(0.22f) }
+    var addPageNumbers by remember { mutableStateOf(true) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(context.getString(R.string.tool_watermark_title)) },
+        text = {
+            if (documents.isEmpty()) {
+                EmptyEligibleDocsHint()
+            } else {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    documents.forEach { doc ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { selectedDoc = doc },
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(selected = selectedDoc?.id == doc.id, onClick = { selectedDoc = doc })
+                            Text(localizedDocLabel(doc), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                    OutlinedTextField(
+                        value = watermarkText,
+                        onValueChange = { watermarkText = it },
+                        label = { Text(context.getString(R.string.watermark_text_label)) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (watermarkText.isNotBlank()) {
+                        Text(
+                            text = context.getString(R.string.watermark_opacity_label, (opacity * 100).roundToInt()),
+                            style = MaterialTheme.typography.labelMedium
+                        )
+                        Slider(
+                            value = opacity,
+                            onValueChange = { opacity = it },
+                            valueRange = 0.1f..0.6f
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = context.getString(R.string.watermark_page_numbers),
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Switch(checked = addPageNumbers, onCheckedChange = { addPageNumbers = it })
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = selectedDoc != null && (watermarkText.isNotBlank() || addPageNumbers),
+                onClick = { selectedDoc?.let { onApply(it, watermarkText, opacity, addPageNumbers) } }
+            ) {
+                Text(context.getString(R.string.action_save))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(context.getString(R.string.action_cancel)) }
+        }
+    )
+}
+
+@Composable
+private fun PdfToImagesDialog(
+    documents: List<PdfDocumentItem>,
+    onDismiss: () -> Unit,
+    onExport: (PdfDocumentItem, List<Int>) -> Unit
+) {
+    val context = LocalContext.current
+    var selectedDoc by remember { mutableStateOf(documents.firstOrNull()) }
+    var rangeInput by remember { mutableStateOf("") }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(context.getString(R.string.tool_pdf_to_images_title)) },
+        text = {
+            if (documents.isEmpty()) {
+                EmptyEligibleDocsHint()
+            } else {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    documents.forEach { doc ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { selectedDoc = doc; errorMsg = null },
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(selected = selectedDoc?.id == doc.id, onClick = { selectedDoc = doc })
+                            Text(localizedDocLabel(doc), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                    OutlinedTextField(
+                        value = rangeInput,
+                        onValueChange = { rangeInput = it; errorMsg = null },
+                        label = { Text(context.getString(R.string.pdf_to_images_range_hint)) },
+                        isError = errorMsg != null,
+                        supportingText = errorMsg?.let { { Text(it) } },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = selectedDoc != null,
+                onClick = {
+                    val doc = selectedDoc ?: return@Button
+                    val indices = if (rangeInput.isBlank()) {
+                        (0 until doc.pageCount).toList()
+                    } else {
+                        FileFormatters.parsePageRange(rangeInput, doc.pageCount)
+                    }
+                    if (indices == null) {
+                        errorMsg = context.getString(R.string.error_invalid_page_range, doc.pageCount)
+                    } else {
+                        onExport(doc, indices)
+                    }
+                }
+            ) {
+                Text(context.getString(R.string.action_share))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(context.getString(R.string.action_cancel)) }
+        }
+    )
+}
+
+@Composable
 private fun PickSinglePdfDialog(
     title: String,
     documents: List<PdfDocumentItem>,
@@ -833,24 +1479,28 @@ private fun PickSinglePdfDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                documents.forEach { doc ->
-                    Surface(
-                        onClick = { onPick(doc) },
-                        shape = RoundedCornerShape(10.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(12.dp),
-                            verticalAlignment = Alignment.CenterVertically
+            if (documents.isEmpty()) {
+                EmptyEligibleDocsHint()
+            } else {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    documents.forEach { doc ->
+                        Surface(
+                            onClick = { onPick(doc) },
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            Icon(Icons.Filled.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Text(doc.displayName, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Row(
+                                modifier = Modifier.padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Filled.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Text(doc.displayName, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
                         }
                     }
                 }

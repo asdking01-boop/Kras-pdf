@@ -34,12 +34,30 @@ object FileFormatters {
     }
 
     /**
-     * Parses a 1-based user page range string such as "1-3, 5, 7-8" into sorted distinct 0-based page indices.
-     * Returns null if syntax is invalid or any page falls outside [1, totalPages].
+     * Converts Arabic-Indic (٠-٩) and Eastern Arabic-Indic (۰-۹) numerals to ASCII digits
+     * and normalizes Arabic punctuation separators.
+     */
+    fun normalizeDigits(input: String): String {
+        val sb = StringBuilder(input.length)
+        for (ch in input) {
+            when (ch) {
+                in '\u0660'..'\u0669' -> sb.append(('0'.code + (ch.code - 0x0660)).toChar())
+                in '\u06F0'..'\u06F9' -> sb.append(('0'.code + (ch.code - 0x06F0)).toChar())
+                '،', '؛' -> sb.append(',')
+                '–', '—', '−' -> sb.append('-')
+                else -> sb.append(ch)
+            }
+        }
+        return sb.toString()
+    }
+
+    /**
+     * Parses a 1-based user page range string such as "1-3, 5, 7-8" or "١-٣، ٥" into distinct 0-based page indices
+     * preserving input order. Returns null if syntax is invalid or any page falls outside [1, totalPages].
      */
     fun parsePageRange(rangeInput: String, totalPages: Int): List<Int>? {
         if (totalPages <= 0) return null
-        val trimmed = rangeInput.trim()
+        val trimmed = normalizeDigits(rangeInput).trim()
         if (trimmed.isEmpty()) return null
 
         val result = linkedSetOf<Int>()

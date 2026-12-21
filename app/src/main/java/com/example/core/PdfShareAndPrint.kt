@@ -15,30 +15,91 @@ import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 
+import android.net.Uri
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
 object PdfShareAndPrint {
 
-    fun sharePdf(context: Context, file: File, displayName: String) {
-        if (!file.exists()) return
-        val authority = "${context.packageName}.fileprovider"
-        val uri = FileProvider.getUriForFile(context, authority, file)
-        val shareIntent = Intent(Intent.ACTION_SEND).apply {
-            type = "application/pdf"
-            putExtra(Intent.EXTRA_STREAM, uri)
-            putExtra(Intent.EXTRA_SUBJECT, displayName)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        }
-        val chooser = Intent.createChooser(shareIntent, displayName).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        context.startActivity(chooser)
+    fun sharePdf(context: Context, file: File, displayName: String): Boolean {
+        if (!file.exists()) return false
+        return runCatching {
+            val hostContext = context.findActivity() ?: context
+            val authority = "${hostContext.packageName}.fileprovider"
+            val uri = FileProvider.getUriForFile(hostContext, authority, file)
+            val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                type = "application/pdf"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                putExtra(Intent.EXTRA_SUBJECT, displayName)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            val chooser = Intent.createChooser(shareIntent, displayName).apply {
+                if (hostContext !is android.app.Activity) {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+            }
+            hostContext.startActivity(chooser)
+            true
+        }.getOrDefault(false)
     }
 
-    fun printPdf(context: Context, file: File, jobName: String) {
-        if (!file.exists()) return
-        val printManager = context.getSystemService(Context.PRINT_SERVICE) as? PrintManager ?: return
-        val adapter = PdfFilePrintAdapter(file, jobName)
-        printManager.print(jobName, adapter, PrintAttributes.Builder().build())
+    fun shareImages(context: Context, imageFiles: List<File>, title: String): Boolean {
+        val validFiles = imageFiles.filter { it.exists() }
+        if (validFiles.isEmpty()) return false
+        return runCatching {
+            val hostContext = context.findActivity() ?: context
+            val authority = "${hostContext.packageName}.fileprovider"
+            val uris = ArrayList<Uri>(validFiles.size)
+            validFiles.forEach { file ->
+                uris.add(FileProvider.getUriForFile(hostContext, authority, file))
+            }
+            val intent = if (uris.size == 1) {
+                Intent(Intent.ACTION_SEND).apply {
+                    type = "image/jpeg"
+                    putExtra(Intent.EXTRA_STREAM, uris.first())
+                }
+            } else {
+                Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+                    type = "image/jpeg"
+                    putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+                }
+            }.apply {
+                putExtra(Intent.EXTRA_SUBJECT, title)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            val chooser = Intent.createChooser(intent, title).apply {
+                if (hostContext !is android.app.Activity) {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+            }
+            hostContext.startActivity(chooser)
+            true
+        }.getOrDefault(false)
     }
+
+    fun printPdf(context: Context, file: File, jobName: String): Boolean {
+        if (!file.exists()) return false
+        return runCatching {
+            val activity = context.findActivity() ?: return false
+            val printManager = activity.getSystemService(Context.PRINT_SERVICE) as? PrintManager ?: return false
+            val adapter = PdfFilePrintAdapter(file, jobName)
+            printManager.print(jobName, adapter, PrintAttributes.Builder().build())
+            true
+        }.getOrDefault(false)
+    }
+
+    suspend fun exportPdfToUri(context: Context, sourceFile: File, targetUri: Uri): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                if (!sourceFile.exists()) throw IllegalStateException("Source PDF not found")
+                context.contentResolver.openOutputStream(targetUri)?.use { output ->
+                    FileInputStream(sourceFile).use { input ->
+                        input.copyTo(output, bufferSize = 32 * 1024)
+                    }
+                } ?: throw IllegalStateException("Unable to open destination file")
+                Unit
+            }
+        }
 
     private class PdfFilePrintAdapter(
         private val file: File,

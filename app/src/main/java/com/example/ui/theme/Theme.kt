@@ -21,6 +21,8 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
+import com.example.core.LocalizedContextWrapper
+import com.example.core.findActivity
 import com.example.domain.model.LanguagePreference
 import com.example.domain.model.ThemePreference
 import java.util.Locale
@@ -105,7 +107,7 @@ fun KrasPdfTheme(
     val targetLocale = remember(languagePreference, baseConfig) {
         when (languagePreference) {
             LanguagePreference.ENGLISH -> Locale.ENGLISH
-            LanguagePreference.ARABIC -> Locale("ar")
+            LanguagePreference.ARABIC -> Locale.forLanguageTag("ar")
             LanguagePreference.SYSTEM -> baseConfig.locales[0] ?: Locale.getDefault()
         }
     }
@@ -120,14 +122,15 @@ fun KrasPdfTheme(
             val config = Configuration(baseContext.resources.configuration)
             config.setLocale(targetLocale)
             config.setLayoutDirection(targetLocale)
-            baseContext.createConfigurationContext(config)
+            val configContext = baseContext.createConfigurationContext(config)
+            LocalizedContextWrapper(baseContext, configContext)
         }
     }
 
     val view = LocalView.current
     if (!view.isInEditMode) {
         SideEffect {
-            val window = (baseContext as? Activity)?.window
+            val window = baseContext.findActivity()?.window
             if (window != null) {
                 val controller = WindowCompat.getInsetsController(window, view)
                 controller.isAppearanceLightStatusBars = !darkTheme

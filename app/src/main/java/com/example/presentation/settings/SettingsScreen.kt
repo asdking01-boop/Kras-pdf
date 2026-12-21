@@ -16,12 +16,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.CleaningServices
-import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.Language
-import androidx.compose.material.icons.outlined.MenuBook
-import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -41,14 +36,17 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.core.FileFormatters
 import com.example.domain.model.LanguagePreference
 import com.example.domain.model.ReaderViewMode
+import com.example.domain.model.ReadingColorFilter
 import com.example.domain.model.ThemePreference
 import com.example.domain.model.ZoomPreference
 import com.example.presentation.workspace.WorkspaceUiState
+import com.example.ui.icons.KrasIcons
 import com.example.ui.theme.JetBrainsMonoFamily
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -59,6 +57,7 @@ fun SettingsScreen(
     onSelectLanguage: (LanguagePreference) -> Unit,
     onSelectDefaultViewMode: (ReaderViewMode) -> Unit,
     onSelectDefaultZoom: (ZoomPreference) -> Unit,
+    onSelectReadingFilter: (ReadingColorFilter) -> Unit,
     onToggleKeepScreenOn: (Boolean) -> Unit,
     onClearCache: () -> Unit,
     modifier: Modifier = Modifier
@@ -86,10 +85,9 @@ fun SettingsScreen(
                 )
             }
 
-            // Appearance Card
             item(key = "settings_appearance") {
                 SettingsSectionCard(
-                    icon = Icons.Outlined.DarkMode,
+                    icon = KrasIcons.DarkMode,
                     title = context.getString(R.string.settings_appearance)
                 ) {
                     val options = listOf(
@@ -108,7 +106,8 @@ fun SettingsScreen(
                                 Text(
                                     text = context.getString(labelRes),
                                     style = MaterialTheme.typography.labelMedium,
-                                    maxLines = 1
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
@@ -116,10 +115,9 @@ fun SettingsScreen(
                 }
             }
 
-            // Language Card (English & Arabic RTL)
             item(key = "settings_language") {
                 SettingsSectionCard(
-                    icon = Icons.Outlined.Language,
+                    icon = KrasIcons.Language,
                     title = context.getString(R.string.settings_language)
                 ) {
                     val languages = listOf(
@@ -138,7 +136,8 @@ fun SettingsScreen(
                                 Text(
                                     text = context.getString(labelRes),
                                     style = MaterialTheme.typography.labelMedium,
-                                    maxLines = 1
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
@@ -146,10 +145,9 @@ fun SettingsScreen(
                 }
             }
 
-            // Reading Preferences Card
             item(key = "settings_reading") {
                 SettingsSectionCard(
-                    icon = Icons.Outlined.MenuBook,
+                    icon = KrasIcons.MenuBook,
                     title = context.getString(R.string.settings_reading)
                 ) {
                     Text(
@@ -164,14 +162,14 @@ fun SettingsScreen(
                             onClick = { onSelectDefaultViewMode(ReaderViewMode.CONTINUOUS) },
                             shape = SegmentedButtonDefaults.itemShape(0, 2)
                         ) {
-                            Text(context.getString(R.string.reader_mode_continuous))
+                            Text(context.getString(R.string.reader_mode_continuous), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         SegmentedButton(
                             selected = prefs.defaultViewMode == ReaderViewMode.SINGLE_PAGE,
                             onClick = { onSelectDefaultViewMode(ReaderViewMode.SINGLE_PAGE) },
                             shape = SegmentedButtonDefaults.itemShape(1, 2)
                         ) {
-                            Text(context.getString(R.string.reader_mode_single))
+                            Text(context.getString(R.string.reader_mode_single), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
 
@@ -189,14 +187,44 @@ fun SettingsScreen(
                             onClick = { onSelectDefaultZoom(ZoomPreference.FIT_WIDTH) },
                             shape = SegmentedButtonDefaults.itemShape(0, 2)
                         ) {
-                            Text(context.getString(R.string.reader_zoom_fit_width))
+                            Text(context.getString(R.string.reader_zoom_fit_width), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         SegmentedButton(
                             selected = prefs.defaultZoom == ZoomPreference.FIT_PAGE,
                             onClick = { onSelectDefaultZoom(ZoomPreference.FIT_PAGE) },
                             shape = SegmentedButtonDefaults.itemShape(1, 2)
                         ) {
-                            Text(context.getString(R.string.reader_zoom_fit_page))
+                            Text(context.getString(R.string.reader_zoom_fit_page), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    Text(
+                        text = context.getString(R.string.settings_reading_filter),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    val filters = listOf(
+                        ReadingColorFilter.NORMAL to R.string.reader_filter_normal,
+                        ReadingColorFilter.SEPIA to R.string.reader_filter_sepia,
+                        ReadingColorFilter.NIGHT to R.string.reader_filter_night
+                    )
+                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                        filters.forEachIndexed { idx, (filter, labelRes) ->
+                            SegmentedButton(
+                                selected = prefs.readingFilter == filter,
+                                onClick = { onSelectReadingFilter(filter) },
+                                shape = SegmentedButtonDefaults.itemShape(idx, filters.size)
+                            ) {
+                                Text(
+                                    text = context.getString(labelRes),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
 
@@ -224,10 +252,9 @@ fun SettingsScreen(
                 }
             }
 
-            // Storage & Cache Card
             item(key = "settings_storage") {
                 SettingsSectionCard(
-                    icon = Icons.Outlined.CleaningServices,
+                    icon = KrasIcons.CleaningServices,
                     title = context.getString(R.string.settings_storage)
                 ) {
                     Row(
@@ -263,17 +290,16 @@ fun SettingsScreen(
                             .fillMaxWidth()
                             .testTag("settings_clear_cache_btn")
                     ) {
-                        Icon(Icons.Outlined.CleaningServices, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(KrasIcons.CleaningServices, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(context.getString(R.string.settings_clear_cache))
                     }
                 }
             }
 
-            // Privacy & About KRAS PDF
             item(key = "settings_about") {
                 SettingsSectionCard(
-                    icon = Icons.Outlined.Shield,
+                    icon = KrasIcons.Shield,
                     title = context.getString(R.string.settings_privacy_about)
                 ) {
                     Text(

@@ -22,16 +22,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.CreateNewFolder
-import androidx.compose.material.icons.filled.FileOpen
-import androidx.compose.material.icons.filled.GridView
-import androidx.compose.material.icons.filled.Image
-import androidx.compose.material.icons.filled.MergeType
-import androidx.compose.material.icons.filled.NoteAdd
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -72,6 +64,7 @@ import com.example.presentation.components.MoveToFolderDialog
 import com.example.presentation.components.PdfThumbnailBox
 import com.example.presentation.components.RenameDocumentDialog
 import com.example.presentation.workspace.WorkspaceUiState
+import com.example.ui.icons.KrasIcons
 import com.example.ui.theme.JetBrainsMonoFamily
 import java.io.File
 
@@ -89,7 +82,10 @@ fun HomeScreen(
     onRenameDocument: (PdfDocumentItem, String) -> Unit,
     onDuplicateDocument: (PdfDocumentItem) -> Unit,
     onMoveDocument: (Long, String) -> Unit,
+    onExportDocument: (PdfDocumentItem) -> Unit,
     onDeleteDocument: (PdfDocumentItem) -> Unit,
+    onRequestThumbnail: (PdfDocumentItem) -> Unit,
+    onShareOrPrintError: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -119,7 +115,6 @@ fun HomeScreen(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // Brand Header
             item(key = "header") {
                 KrasBrandHeader(
                     trailingContent = {
@@ -130,7 +125,7 @@ fun HomeScreen(
                             modifier = Modifier.testTag("home_toggle_layout_btn")
                         ) {
                             Icon(
-                                imageVector = if (isGrid) Icons.AutoMirrored.Filled.ViewList else Icons.Filled.GridView,
+                                imageVector = if (isGrid) KrasIcons.ViewList else KrasIcons.GridView,
                                 contentDescription = context.getString(
                                     if (isGrid) R.string.action_list_view else R.string.action_grid_view
                                 ),
@@ -141,7 +136,6 @@ fun HomeScreen(
                 )
             }
 
-            // Search Bar
             item(key = "search") {
                 OutlinedTextField(
                     value = searchQuery,
@@ -185,7 +179,6 @@ fun HomeScreen(
                 )
             }
 
-            // Quick Actions Grid Row
             item(key = "quick_actions") {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
@@ -198,7 +191,7 @@ fun HomeScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         QuickActionTile(
-                            icon = Icons.Filled.FileOpen,
+                            icon = KrasIcons.FileOpen,
                             label = context.getString(R.string.action_import_pdf),
                             highlighted = true,
                             onClick = onImportPdf,
@@ -207,7 +200,7 @@ fun HomeScreen(
                                 .testTag("quick_import_pdf")
                         )
                         QuickActionTile(
-                            icon = Icons.Filled.NoteAdd,
+                            icon = KrasIcons.NoteAdd,
                             label = context.getString(R.string.action_create_pdf),
                             highlighted = false,
                             onClick = onOpenCreatePdf,
@@ -216,7 +209,7 @@ fun HomeScreen(
                                 .testTag("quick_create_pdf")
                         )
                         QuickActionTile(
-                            icon = Icons.Filled.Image,
+                            icon = KrasIcons.Image,
                             label = context.getString(R.string.action_images_to_pdf),
                             highlighted = false,
                             onClick = onImagesToPdf,
@@ -225,7 +218,7 @@ fun HomeScreen(
                                 .testTag("quick_images_pdf")
                         )
                         QuickActionTile(
-                            icon = Icons.Filled.MergeType,
+                            icon = KrasIcons.MergeType,
                             label = context.getString(R.string.action_merge_pdf),
                             highlighted = false,
                             onClick = onOpenMergeTool,
@@ -237,7 +230,6 @@ fun HomeScreen(
                 }
             }
 
-            // Storage Overview Banner Card
             item(key = "storage_card") {
                 StorageOverviewCard(
                     docCount = uiState.storageOverview.documentCount,
@@ -246,7 +238,6 @@ fun HomeScreen(
                 )
             }
 
-            // Starred Documents Horizontal Strip
             if (uiState.favorites.isNotEmpty() && searchQuery.isBlank()) {
                 item(key = "starred_section") {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -261,6 +252,7 @@ fun HomeScreen(
                             items(uiState.favorites, key = { "star_${it.id}" }) { doc ->
                                 StarredCompactCard(
                                     document = doc,
+                                    onRequestThumbnail = onRequestThumbnail,
                                     onClick = { onOpenDocument(doc.id, doc.lastReadPage) }
                                 )
                             }
@@ -269,7 +261,6 @@ fun HomeScreen(
                 }
             }
 
-            // Recent Documents Header
             item(key = "recent_header") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -308,14 +299,24 @@ fun HomeScreen(
                         onRename = { renameTarget = doc },
                         onDuplicate = { onDuplicateDocument(doc) },
                         onMoveFolder = { moveTarget = doc },
-                        onShare = { PdfShareAndPrint.sharePdf(context, File(doc.localPath), doc.displayName) },
-                        onPrint = { PdfShareAndPrint.printPdf(context, File(doc.localPath), doc.displayName) },
-                        onDelete = { deleteTarget = doc }
+                        onExportDevice = { onExportDocument(doc) },
+                        onShare = {
+                            if (!PdfShareAndPrint.sharePdf(context, File(doc.localPath), doc.displayName)) {
+                                onShareOrPrintError()
+                            }
+                        },
+                        onPrint = {
+                            if (!PdfShareAndPrint.printPdf(context, File(doc.localPath), doc.displayName)) {
+                                onShareOrPrintError()
+                            }
+                        },
+                        onDelete = { deleteTarget = doc },
+                        onRequestThumbnail = onRequestThumbnail
                     )
                 }
             } else {
                 val rows = filteredDocs.chunked(2)
-                items(rows, key = { row -> "grid_row_${row.first().id}" }) { rowDocs ->
+                items(rows, key = { row -> "grid_row_${row.joinToString("_") { it.id.toString() }}" }) { rowDocs ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -328,9 +329,19 @@ fun HomeScreen(
                                 onRename = { renameTarget = doc },
                                 onDuplicate = { onDuplicateDocument(doc) },
                                 onMoveFolder = { moveTarget = doc },
-                                onShare = { PdfShareAndPrint.sharePdf(context, File(doc.localPath), doc.displayName) },
-                                onPrint = { PdfShareAndPrint.printPdf(context, File(doc.localPath), doc.displayName) },
+                                onExportDevice = { onExportDocument(doc) },
+                                onShare = {
+                                    if (!PdfShareAndPrint.sharePdf(context, File(doc.localPath), doc.displayName)) {
+                                        onShareOrPrintError()
+                                    }
+                                },
+                                onPrint = {
+                                    if (!PdfShareAndPrint.printPdf(context, File(doc.localPath), doc.displayName)) {
+                                        onShareOrPrintError()
+                                    }
+                                },
                                 onDelete = { deleteTarget = doc },
+                                onRequestThumbnail = onRequestThumbnail,
                                 modifier = Modifier.weight(1f)
                             )
                         }
@@ -475,7 +486,7 @@ private fun StorageOverviewCard(
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
-                                imageVector = Icons.Filled.Storage,
+                                imageVector = KrasIcons.Storage,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(20.dp)
@@ -534,6 +545,7 @@ private fun StorageOverviewCard(
 @Composable
 private fun StarredCompactCard(
     document: PdfDocumentItem,
+    onRequestThumbnail: (PdfDocumentItem) -> Unit,
     onClick: () -> Unit
 ) {
     val context = LocalContext.current
@@ -549,6 +561,7 @@ private fun StarredCompactCard(
         Column(modifier = Modifier.padding(10.dp)) {
             PdfThumbnailBox(
                 document = document,
+                onRequestThumbnail = onRequestThumbnail,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(104.dp)

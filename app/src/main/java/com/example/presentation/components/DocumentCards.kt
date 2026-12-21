@@ -1,5 +1,6 @@
 package com.example.presentation.components
 
+import android.graphics.Bitmap
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -24,16 +25,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.DriveFileMove
-import androidx.compose.material.icons.outlined.DriveFileRenameOutline
-import androidx.compose.material.icons.outlined.Info
-import androidx.compose.material.icons.outlined.Print
 import androidx.compose.material.icons.outlined.Share
-import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -44,12 +38,14 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -60,8 +56,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -70,15 +66,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import coil.compose.AsyncImage
-import coil.request.ImageRequest
 import com.example.R
 import com.example.core.FileFormatters
+import com.example.core.ThumbnailCache
+import com.example.core.currentLocale
 import com.example.domain.model.PdfDocumentItem
 import com.example.domain.model.PdfFolder
+import com.example.ui.icons.KrasIcons
 import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.KrasGoldStar
-import java.io.File
 
 @Composable
 fun KrasBrandHeader(
@@ -125,7 +121,6 @@ fun KrasLogoMark(modifier: Modifier = Modifier) {
         Canvas(modifier = Modifier.fillMaxSize().padding(7.dp)) {
             val w = size.width
             val h = size.height
-            // Folded document outline silhouette
             val docPath = Path().apply {
                 moveTo(w * 0.14f, 0f)
                 lineTo(w * 0.66f, 0f)
@@ -135,7 +130,6 @@ fun KrasLogoMark(modifier: Modifier = Modifier) {
                 close()
             }
             drawPath(docPath, color = onPrimary)
-            // Corner fold cutout
             val fold = Path().apply {
                 moveTo(w * 0.66f, 0f)
                 lineTo(w * 0.66f, h * 0.26f)
@@ -143,7 +137,6 @@ fun KrasLogoMark(modifier: Modifier = Modifier) {
                 close()
             }
             drawPath(fold, color = primary.copy(alpha = 0.72f))
-            // Geometric crimson K bar inside page
             drawRoundRect(
                 color = primary,
                 topLeft = Offset(w * 0.24f, h * 0.44f),
@@ -167,12 +160,29 @@ fun KrasLogoMark(modifier: Modifier = Modifier) {
 @Composable
 fun PdfThumbnailBox(
     document: PdfDocumentItem,
+    onRequestThumbnail: ((PdfDocumentItem) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
-    val context = LocalContext.current
-    val thumbFile = remember(document.thumbnailPath) {
-        document.thumbnailPath?.let { File(it) }?.takeIf { it.exists() }
+    val thumbPath = document.thumbnailPath
+    var bitmap by remember(thumbPath) {
+        mutableStateOf<Bitmap?>(thumbPath?.let { ThumbnailCache.getCached(it) })
     }
+
+    LaunchedEffect(thumbPath, document.id, document.isPasswordProtected) {
+        if (thumbPath != null) {
+            val loaded = ThumbnailCache.loadThumbnail(thumbPath)
+            bitmap = loaded
+            if (loaded == null && !document.isPasswordProtected) {
+                onRequestThumbnail?.invoke(document)
+            }
+        } else {
+            bitmap = null
+            if (!document.isPasswordProtected) {
+                onRequestThumbnail?.invoke(document)
+            }
+        }
+    }
+
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(10.dp),
@@ -180,12 +190,10 @@ fun PdfThumbnailBox(
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
         Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-            if (thumbFile != null) {
-                AsyncImage(
-                    model = ImageRequest.Builder(context)
-                        .data(thumbFile)
-                        .crossfade(true)
-                        .build(),
+            val bmp = bitmap
+            if (bmp != null && !bmp.isRecycled) {
+                Image(
+                    bitmap = bmp.asImageBitmap(),
                     contentDescription = document.displayName,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
@@ -197,7 +205,7 @@ fun PdfThumbnailBox(
                     modifier = Modifier.padding(6.dp)
                 ) {
                     Icon(
-                        imageVector = if (document.isPasswordProtected) Icons.Filled.Lock else Icons.Filled.PictureAsPdf,
+                        imageVector = if (document.isPasswordProtected) Icons.Filled.Lock else KrasIcons.PictureAsPdf,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(26.dp)
@@ -245,13 +253,22 @@ fun DocumentListCard(
     onRename: () -> Unit,
     onDuplicate: () -> Unit,
     onMoveFolder: () -> Unit,
+    onExportDevice: () -> Unit = {},
     onShare: () -> Unit,
     onPrint: () -> Unit,
     onDelete: () -> Unit,
+    onRequestThumbnail: ((PdfDocumentItem) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val activeLocale = remember(context) { context.currentLocale() }
     var menuExpanded by remember { mutableStateOf(false) }
+
+    val readProgress = remember(document.lastReadPage, document.pageCount) {
+        if (document.pageCount > 1 && document.lastReadPage > 0) {
+            ((document.lastReadPage + 1).toFloat() / document.pageCount.toFloat()).coerceIn(0f, 1f)
+        } else 0f
+    }
 
     Card(
         modifier = modifier
@@ -276,133 +293,147 @@ fun DocumentListCard(
         ),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.5.dp)
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box {
-                PdfThumbnailBox(
-                    document = document,
-                    modifier = Modifier
-                        .width(52.dp)
-                        .height(68.dp)
-                )
-                if (selectionMode && isSelected) {
-                    Icon(
-                        imageVector = Icons.Filled.CheckCircle,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box {
+                    PdfThumbnailBox(
+                        document = document,
+                        onRequestThumbnail = onRequestThumbnail,
                         modifier = Modifier
-                            .align(Alignment.TopStart)
-                            .padding(2.dp)
-                            .background(MaterialTheme.colorScheme.surface, CircleShape)
-                            .size(20.dp)
+                            .width(52.dp)
+                            .height(68.dp)
                     )
-                }
-            }
-
-            Spacer(modifier = Modifier.width(12.dp))
-
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = document.displayName,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    val pagesText = if (document.pageCount == 1) {
-                        context.getString(R.string.doc_page_single)
-                    } else {
-                        context.getString(R.string.doc_pages_format, document.pageCount)
+                    if (selectionMode && isSelected) {
+                        Icon(
+                            imageVector = Icons.Filled.CheckCircle,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .padding(2.dp)
+                                .background(MaterialTheme.colorScheme.surface, CircleShape)
+                                .size(20.dp)
+                        )
                     }
-                    Text(
-                        text = pagesText,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontFamily = JetBrainsMonoFamily,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    Text(
-                        text = "•",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        text = FileFormatters.formatFileSize(document.fileSizeBytes),
-                        style = MaterialTheme.typography.labelSmall,
-                        fontFamily = JetBrainsMonoFamily,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
                 }
-                Spacer(modifier = Modifier.height(4.dp))
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant
+
+                Spacer(modifier = Modifier.width(12.dp))
+
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = document.displayName,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
+                        val pagesText = if (document.pageCount == 1) {
+                            context.getString(R.string.doc_page_single)
+                        } else {
+                            context.getString(R.string.doc_pages_format, document.pageCount)
+                        }
                         Text(
-                            text = document.folderName,
+                            text = pagesText,
                             style = MaterialTheme.typography.labelSmall,
+                            fontFamily = JetBrainsMonoFamily,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Text(
+                            text = "•",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = FileFormatters.formatFileSize(document.fileSizeBytes),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontFamily = JetBrainsMonoFamily,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant
+                        ) {
+                            Text(
+                                text = document.folderName,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                maxLines = 1
+                            )
+                        }
+                        Text(
+                            text = FileFormatters.formatDate(document.lastModified, activeLocale),
+                            style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                             maxLines = 1
                         )
                     }
-                    Text(
-                        text = FileFormatters.formatDate(document.lastModified),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1
-                    )
-                }
-            }
-
-            if (!selectionMode) {
-                IconButton(
-                    onClick = onToggleFavorite,
-                    modifier = Modifier.testTag("fav_btn_${document.id}")
-                ) {
-                    Icon(
-                        imageVector = if (document.isFavorite) Icons.Filled.Star else Icons.Outlined.StarBorder,
-                        contentDescription = context.getString(R.string.action_favorite),
-                        tint = if (document.isFavorite) KrasGoldStar else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(22.dp)
-                    )
                 }
 
-                Box {
+                if (!selectionMode) {
                     IconButton(
-                        onClick = { menuExpanded = true },
-                        modifier = Modifier.testTag("more_btn_${document.id}")
+                        onClick = onToggleFavorite,
+                        modifier = Modifier.testTag("fav_btn_${document.id}")
                     ) {
                         Icon(
-                            imageVector = Icons.Filled.MoreVert,
-                            contentDescription = context.getString(R.string.action_more_options),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            imageVector = if (document.isFavorite) Icons.Filled.Star else KrasIcons.StarBorder,
+                            contentDescription = context.getString(R.string.action_favorite),
+                            tint = if (document.isFavorite) KrasGoldStar else MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(22.dp)
                         )
                     }
-                    DocumentOverflowMenu(
-                        expanded = menuExpanded,
-                        onDismiss = { menuExpanded = false },
-                        onRename = { menuExpanded = false; onRename() },
-                        onDuplicate = { menuExpanded = false; onDuplicate() },
-                        onMoveFolder = { menuExpanded = false; onMoveFolder() },
-                        onShare = { menuExpanded = false; onShare() },
-                        onPrint = { menuExpanded = false; onPrint() },
-                        onDelete = { menuExpanded = false; onDelete() }
-                    )
+
+                    Box {
+                        IconButton(
+                            onClick = { menuExpanded = true },
+                            modifier = Modifier.testTag("more_btn_${document.id}")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.MoreVert,
+                                contentDescription = context.getString(R.string.action_more_options),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                        DocumentOverflowMenu(
+                            expanded = menuExpanded,
+                            onDismiss = { menuExpanded = false },
+                            onRename = { menuExpanded = false; onRename() },
+                            onDuplicate = { menuExpanded = false; onDuplicate() },
+                            onMoveFolder = { menuExpanded = false; onMoveFolder() },
+                            onExportDevice = { menuExpanded = false; onExportDevice() },
+                            onShare = { menuExpanded = false; onShare() },
+                            onPrint = { menuExpanded = false; onPrint() },
+                            onDelete = { menuExpanded = false; onDelete() }
+                        )
+                    }
                 }
+            }
+            if (readProgress > 0f) {
+                LinearProgressIndicator(
+                    progress = { readProgress },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(2.5.dp),
+                    color = MaterialTheme.colorScheme.primary,
+                    trackColor = MaterialTheme.colorScheme.surfaceVariant
+                )
             }
         }
     }
@@ -420,9 +451,11 @@ fun DocumentGridCard(
     onRename: () -> Unit,
     onDuplicate: () -> Unit,
     onMoveFolder: () -> Unit,
+    onExportDevice: () -> Unit = {},
     onShare: () -> Unit,
     onPrint: () -> Unit,
     onDelete: () -> Unit,
+    onRequestThumbnail: ((PdfDocumentItem) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -459,6 +492,7 @@ fun DocumentGridCard(
             ) {
                 PdfThumbnailBox(
                     document = document,
+                    onRequestThumbnail = onRequestThumbnail,
                     modifier = Modifier.fillMaxSize()
                 )
                 if (selectionMode && isSelected) {
@@ -483,7 +517,7 @@ fun DocumentGridCard(
                             color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)
                         ) {
                             Icon(
-                                imageVector = if (document.isFavorite) Icons.Filled.Star else Icons.Outlined.StarBorder,
+                                imageVector = if (document.isFavorite) Icons.Filled.Star else KrasIcons.StarBorder,
                                 contentDescription = context.getString(R.string.action_favorite),
                                 tint = if (document.isFavorite) KrasGoldStar else MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier
@@ -510,12 +544,18 @@ fun DocumentGridCard(
                         overflow = TextOverflow.Ellipsis
                     )
                     Spacer(modifier = Modifier.height(2.dp))
+                    val pagesLabel = if (document.pageCount == 1) {
+                        context.getString(R.string.doc_page_single)
+                    } else {
+                        context.getString(R.string.doc_pages_format, document.pageCount)
+                    }
                     Text(
-                        text = "${document.pageCount}p • ${FileFormatters.formatFileSize(document.fileSizeBytes)}",
+                        text = "$pagesLabel • ${FileFormatters.formatFileSize(document.fileSizeBytes)}",
                         style = MaterialTheme.typography.labelSmall,
                         fontFamily = JetBrainsMonoFamily,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
                 if (!selectionMode) {
@@ -534,6 +574,7 @@ fun DocumentGridCard(
                             onRename = { menuExpanded = false; onRename() },
                             onDuplicate = { menuExpanded = false; onDuplicate() },
                             onMoveFolder = { menuExpanded = false; onMoveFolder() },
+                            onExportDevice = { menuExpanded = false; onExportDevice() },
                             onShare = { menuExpanded = false; onShare() },
                             onPrint = { menuExpanded = false; onPrint() },
                             onDelete = { menuExpanded = false; onDelete() }
@@ -552,6 +593,7 @@ private fun DocumentOverflowMenu(
     onRename: () -> Unit,
     onDuplicate: () -> Unit,
     onMoveFolder: () -> Unit,
+    onExportDevice: () -> Unit,
     onShare: () -> Unit,
     onPrint: () -> Unit,
     onDelete: () -> Unit
@@ -560,20 +602,25 @@ private fun DocumentOverflowMenu(
     DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
         DropdownMenuItem(
             text = { Text(context.getString(R.string.action_rename)) },
-            leadingIcon = { Icon(Icons.Outlined.DriveFileRenameOutline, null) },
+            leadingIcon = { Icon(KrasIcons.Rename, null) },
             onClick = onRename
         )
         DropdownMenuItem(
             text = { Text(context.getString(R.string.action_duplicate)) },
-            leadingIcon = { Icon(Icons.Outlined.ContentCopy, null) },
+            leadingIcon = { Icon(KrasIcons.ContentCopy, null) },
             onClick = onDuplicate
         )
         DropdownMenuItem(
             text = { Text(context.getString(R.string.action_move_folder)) },
-            leadingIcon = { Icon(Icons.Outlined.DriveFileMove, null) },
+            leadingIcon = { Icon(KrasIcons.DriveFileMove, null) },
             onClick = onMoveFolder
         )
         HorizontalDivider()
+        DropdownMenuItem(
+            text = { Text(context.getString(R.string.action_export_device)) },
+            leadingIcon = { Icon(KrasIcons.SaveAlt, null) },
+            onClick = onExportDevice
+        )
         DropdownMenuItem(
             text = { Text(context.getString(R.string.action_share)) },
             leadingIcon = { Icon(Icons.Outlined.Share, null) },
@@ -581,7 +628,7 @@ private fun DocumentOverflowMenu(
         )
         DropdownMenuItem(
             text = { Text(context.getString(R.string.action_print)) },
-            leadingIcon = { Icon(Icons.Outlined.Print, null) },
+            leadingIcon = { Icon(KrasIcons.Print, null) },
             onClick = onPrint
         )
         HorizontalDivider()

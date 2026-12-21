@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
 import com.example.core.FileFormatters
+import com.example.core.ThumbnailCache
 import com.example.data.local.BookmarkDao
 import com.example.data.local.BookmarkEntity
 import com.example.data.local.DocumentDao
@@ -11,13 +12,15 @@ import com.example.data.local.DocumentEntity
 import com.example.data.local.FolderDao
 import com.example.data.local.FolderEntity
 import com.example.data.preferences.UserPreferencesRepository
+import com.example.domain.model.CompressionLevel
 import com.example.domain.model.PageSizePreset
 import com.example.domain.model.PdfBookmark
+import com.example.domain.model.PdfCompressionOutcome
 import com.example.domain.model.PdfDocumentItem
 import com.example.domain.model.PdfFolder
 import com.example.domain.model.StorageOverview
 import com.example.pdf.PdfEngine
-import com.example.pdf.PdfInspectionResult
+import com.example.pdf.PdfFastProbeResult
 import com.example.pdf.SamplePdfGenerator
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -60,6 +63,7 @@ class DocumentRepository(
 
         val alreadySeeded = preferencesRepository.samplesSeededFlow.first()
         if (!alreadySeeded && documentDao.getCount() == 0) {
+            pdfEngine.ensurePdfBoxInitialized()
             val generated = SamplePdfGenerator.generateStarterPdfs(documentsDir)
             generated.forEach { (file, folder) ->
                 registerManagedFile(file, folderName = folder, markFavorite = file.name.contains("Welcome"))
@@ -90,21 +94,12 @@ class DocumentRepository(
                     throw IllegalStateException("Selected file is empty")
                 }
 
-                // Verify the imported file is a valid or encrypted PDF
-                when (val inspection = pdfEngine.inspectPdf(targetFile)) {
-                    is PdfInspectionResult.Success,
-                    is PdfInspectionResult.PasswordRequired -> {
-                        registerManagedFile(targetFile, folderName = folderName)
-                    }
-                    is PdfInspectionResult.Error -> {
-                        targetFile.delete()
-                        throw IllegalArgumentException(inspection.message)
-                    }
-                    else -> {
-                        targetFile.delete()
-                        throw IllegalArgumentException("Invalid PDF file")
-                    }
+                // Single fast native probe instead of double PDFBox parsing
+                val probe = pdfEngine.probePdfFast(targetFile).getOrElse { err ->
+                    targetFile.delete()
+                    throw err
                 }
+                registerManagedFile(targetFile, folderName = folderName, precomputedProbe = probe)
             }
         }
 
@@ -156,9 +151,21 @@ class DocumentRepository(
         pageIndicesZeroBased: List<Int>,
         outputTitle: String
     ): Result<PdfDocumentItem> = withContext(Dispatchers.IO) {
-        val fileName = FileFormatters.sanitizePdfFileName(outputTitle, "${source.displayName.removeSuffix(".pdf")}_extracted")
+        val fileName = FileFormatters.sanitizePdfFileName(outputTitle, "${stripPdfExt(source.displayName)}_extracted")
         val targetFile = allocateUniqueFile(fileName)
         pdfEngine.extractPages(File(source.localPath), pageIndicesZeroBased, targetFile).mapCatching { file ->
+            registerManagedFile(file, folderName = source.folderName)
+        }
+    }
+
+    suspend fun reorderDocumentPages(
+        source: PdfDocumentItem,
+        newOrderZeroBased: List<Int>,
+        outputTitle: String
+    ): Result<PdfDocumentItem> = withContext(Dispatchers.IO) {
+        val fileName = FileFormatters.sanitizePdfFileName(outputTitle, "${stripPdfExt(source.displayName)}_reordered")
+        val targetFile = allocateUniqueFile(fileName)
+        pdfEngine.reorderPages(File(source.localPath), newOrderZeroBased, targetFile).mapCatching { file ->
             registerManagedFile(file, folderName = source.folderName)
         }
     }
@@ -168,8 +175,7 @@ class DocumentRepository(
         angleDegrees: Int,
         targetPageZeroBased: Int?
     ): Result<PdfDocumentItem> = withContext(Dispatchers.IO) {
-        val base = source.displayName.removeSuffix(".pdf").removeSuffix(".PDF")
-        val targetFile = allocateUniqueFile("${base}_rotated.pdf")
+        val targetFile = allocateUniqueFile("${stripPdfExt(source.displayName)}_rotated.pdf")
         pdfEngine.rotatePdf(File(source.localPath), angleDegrees, targetPageZeroBased, targetFile)
             .mapCatching { file ->
                 registerManagedFile(file, folderName = source.folderName)
@@ -180,12 +186,79 @@ class DocumentRepository(
         source: PdfDocumentItem,
         pagesToDeleteZeroBased: Set<Int>
     ): Result<PdfDocumentItem> = withContext(Dispatchers.IO) {
-        val base = source.displayName.removeSuffix(".pdf").removeSuffix(".PDF")
-        val targetFile = allocateUniqueFile("${base}_edited.pdf")
+        val targetFile = allocateUniqueFile("${stripPdfExt(source.displayName)}_edited.pdf")
         pdfEngine.deletePages(File(source.localPath), pagesToDeleteZeroBased, targetFile)
             .mapCatching { file ->
                 registerManagedFile(file, folderName = source.folderName)
             }
+    }
+
+    suspend fun compressDocument(
+        source: PdfDocumentItem,
+        level: CompressionLevel
+    ): Result<PdfCompressionOutcome> = withContext(Dispatchers.IO) {
+        val targetFile = allocateUniqueFile("${stripPdfExt(source.displayName)}_compressed.pdf")
+        pdfEngine.compressPdf(File(source.localPath), targetFile, level).mapCatching { (origSize, newSize) ->
+            val savedDoc = registerManagedFile(targetFile, folderName = source.folderName)
+            PdfCompressionOutcome(
+                document = savedDoc,
+                originalBytes = origSize,
+                compressedBytes = newSize
+            )
+        }
+    }
+
+    suspend fun protectDocument(
+        source: PdfDocumentItem,
+        password: String
+    ): Result<PdfDocumentItem> = withContext(Dispatchers.IO) {
+        val targetFile = allocateUniqueFile("${stripPdfExt(source.displayName)}_protected.pdf")
+        pdfEngine.protectPdf(File(source.localPath), targetFile, password).mapCatching { file ->
+            registerManagedFile(
+                file = file,
+                folderName = source.folderName,
+                precomputedProbe = PdfFastProbeResult(pageCount = source.pageCount, isPasswordProtected = true)
+            )
+        }
+    }
+
+    suspend fun unlockDocument(
+        source: PdfDocumentItem,
+        password: String
+    ): Result<PdfDocumentItem> = withContext(Dispatchers.IO) {
+        val targetFile = allocateUniqueFile("${stripPdfExt(source.displayName)}_unlocked.pdf")
+        pdfEngine.unlockPdf(File(source.localPath), password, targetFile).mapCatching { file ->
+            registerManagedFile(file, folderName = source.folderName)
+        }
+    }
+
+    suspend fun watermarkDocument(
+        source: PdfDocumentItem,
+        watermarkText: String,
+        opacity: Float,
+        addPageNumbers: Boolean
+    ): Result<PdfDocumentItem> = withContext(Dispatchers.IO) {
+        val targetFile = allocateUniqueFile("${stripPdfExt(source.displayName)}_stamped.pdf")
+        pdfEngine.addWatermarkAndPageNumbers(
+            sourceFile = File(source.localPath),
+            outputFile = targetFile,
+            watermarkText = watermarkText,
+            opacity = opacity,
+            addPageNumbers = addPageNumbers
+        ).mapCatching { file ->
+            registerManagedFile(file, folderName = source.folderName)
+        }
+    }
+
+    suspend fun exportPagesToImages(
+        source: PdfDocumentItem,
+        pageIndicesZeroBased: List<Int>
+    ): Result<List<File>> = withContext(Dispatchers.IO) {
+        pdfEngine.exportPagesToImages(
+            sourceFile = File(source.localPath),
+            pageIndicesZeroBased = pageIndicesZeroBased,
+            baseName = source.displayName
+        )
     }
 
     suspend fun renameDocument(document: PdfDocumentItem, newRawName: String): Result<Unit> =
@@ -193,20 +266,30 @@ class DocumentRepository(
             runCatching {
                 val safeName = FileFormatters.sanitizePdfFileName(newRawName, "Document")
                 val oldFile = File(document.localPath)
-                val newFile = allocateUniqueFile(safeName)
-                if (oldFile.exists()) {
-                    if (!oldFile.renameTo(newFile)) {
-                        oldFile.copyTo(newFile, overwrite = true)
+                val desiredFile = File(documentsDir, safeName)
+
+                // Avoid appending "_1" when user saves the same name unchanged
+                val targetFile = if (oldFile.exists() && oldFile.canonicalFile == desiredFile.canonicalFile) {
+                    oldFile
+                } else {
+                    allocateUniqueFile(safeName)
+                }
+
+                pdfEngine.evictFileCache(oldFile.absolutePath)
+
+                if (oldFile.exists() && oldFile.canonicalFile != targetFile.canonicalFile) {
+                    if (!oldFile.renameTo(targetFile)) {
+                        oldFile.copyTo(targetFile, overwrite = true)
                         oldFile.delete()
                     }
                 }
                 documentDao.updateRename(
                     id = document.id,
-                    newName = newFile.name,
-                    newPath = newFile.absolutePath,
+                    newName = targetFile.name,
+                    newPath = targetFile.absolutePath,
                     modified = System.currentTimeMillis()
                 )
-                bookmarkDao.updateDocumentName(document.id, newFile.name)
+                bookmarkDao.updateDocumentName(document.id, targetFile.name)
             }
         }
 
@@ -215,8 +298,7 @@ class DocumentRepository(
             runCatching {
                 val src = File(document.localPath)
                 if (!src.exists()) throw IllegalStateException("Source file missing")
-                val base = document.displayName.removeSuffix(".pdf").removeSuffix(".PDF")
-                val copyFile = allocateUniqueFile("${base}_copy.pdf")
+                val copyFile = allocateUniqueFile("${stripPdfExt(document.displayName)}_copy.pdf")
                 src.copyTo(copyFile, overwrite = true)
                 registerManagedFile(copyFile, folderName = document.folderName)
             }
@@ -239,6 +321,8 @@ class DocumentRepository(
         }
 
     suspend fun deleteDocument(document: PdfDocumentItem) = withContext(Dispatchers.IO) {
+        pdfEngine.evictFileCache(document.localPath)
+        ThumbnailCache.evict(document.thumbnailPath)
         File(document.localPath).delete()
         document.thumbnailPath?.let { File(it).delete() }
         documentDao.deleteById(document.id)
@@ -249,6 +333,12 @@ class DocumentRepository(
         if (cleaned.isNotEmpty()) {
             folderDao.insert(FolderEntity(name = cleaned))
         }
+    }
+
+    suspend fun deleteFolder(name: String) = withContext(Dispatchers.IO) {
+        if (name.equals("General", ignoreCase = true)) return@withContext
+        documentDao.moveDocumentsBetweenFolders(sourceFolder = name, targetFolder = "General")
+        folderDao.deleteByName(name)
     }
 
     suspend fun addBookmark(documentId: Long, documentName: String, pageIndex: Int, label: String, note: String) =
@@ -268,6 +358,18 @@ class DocumentRepository(
         bookmarkDao.deleteById(bookmarkId)
     }
 
+    suspend fun ensureThumbnail(document: PdfDocumentItem) = withContext(Dispatchers.IO) {
+        if (document.isPasswordProtected) return@withContext
+        val existing = document.thumbnailPath?.let { File(it) }
+        if (existing != null && existing.exists() && existing.length() > 0L) return@withContext
+        val pdfFile = File(document.localPath)
+        if (!pdfFile.exists()) return@withContext
+        val generated = pdfEngine.generateThumbnail(pdfFile, pdfFile.absolutePath)
+        if (generated != null) {
+            documentDao.updateThumbnail(document.id, generated)
+        }
+    }
+
     suspend fun computeStorageOverview(documents: List<PdfDocumentItem>): StorageOverview =
         withContext(Dispatchers.IO) {
             StorageOverview(
@@ -278,23 +380,23 @@ class DocumentRepository(
         }
 
     suspend fun clearCache(): Long = withContext(Dispatchers.IO) {
+        ThumbnailCache.clear()
         pdfEngine.clearDiskCache()
+        documentDao.clearAllThumbnails()
         pdfEngine.computeCacheSizeBytes()
     }
 
     private suspend fun registerManagedFile(
         file: File,
         folderName: String = "General",
-        markFavorite: Boolean = false
+        markFavorite: Boolean = false,
+        precomputedProbe: PdfFastProbeResult? = null
     ): PdfDocumentItem {
         folderDao.insert(FolderEntity(name = folderName))
-        val inspection = pdfEngine.inspectPdf(file)
-        val (pageCount, encrypted) = when (inspection) {
-            is PdfInspectionResult.Success -> inspection.pageCount to inspection.metadata.isEncrypted
-            is PdfInspectionResult.PasswordRequired -> 0 to true
-            else -> 0 to false
-        }
-        val thumbPath = if (!encrypted) {
+        val probe = precomputedProbe ?: pdfEngine.probePdfFast(file).getOrDefault(
+            PdfFastProbeResult(pageCount = 0, isPasswordProtected = false)
+        )
+        val thumbPath = if (!probe.isPasswordProtected) {
             pdfEngine.generateThumbnail(file, file.absolutePath)
         } else {
             null
@@ -303,21 +405,25 @@ class DocumentRepository(
             displayName = file.name,
             localPath = file.absolutePath,
             folderName = folderName,
-            pageCount = pageCount,
+            pageCount = probe.pageCount,
             fileSizeBytes = file.length(),
             lastModified = file.lastModified(),
             lastOpenedAt = System.currentTimeMillis(),
             lastReadPage = 0,
             isFavorite = markFavorite,
-            isPasswordProtected = encrypted,
+            isPasswordProtected = probe.isPasswordProtected,
             thumbnailPath = thumbPath
         )
         val id = documentDao.insert(entity)
         return entity.copy(id = id).toDomain()
     }
 
+    private fun stripPdfExt(name: String): String {
+        return name.removeSuffix(".pdf").removeSuffix(".PDF")
+    }
+
     private fun allocateUniqueFile(desiredName: String): File {
-        val base = desiredName.removeSuffix(".pdf").removeSuffix(".PDF")
+        val base = stripPdfExt(desiredName)
         var candidate = File(documentsDir, "$base.pdf")
         var suffix = 1
         while (candidate.exists()) {
@@ -328,13 +434,15 @@ class DocumentRepository(
     }
 
     private fun resolveDisplayName(uri: Uri): String? {
-        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
-            ?.use { cursor ->
-                if (cursor.moveToFirst()) {
-                    val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                    if (idx >= 0) return cursor.getString(idx)
+        runCatching {
+            context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                ?.use { cursor ->
+                    if (cursor.moveToFirst()) {
+                        val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                        if (idx >= 0) return cursor.getString(idx)
+                    }
                 }
-            }
+        }
         return uri.lastPathSegment?.substringAfterLast('/')
     }
 }

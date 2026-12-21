@@ -3,17 +3,15 @@ package com.example.navigation
 import androidx.annotation.StringRes
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Build
-import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.Build
-import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.example.R
+import com.example.ui.icons.KrasIcons
 
 object KrasRoutes {
     const val HOME = "home"
@@ -44,8 +42,8 @@ enum class TopLevelDestination(
     FILES(
         route = KrasRoutes.FILES,
         labelRes = R.string.nav_files,
-        selectedIcon = Icons.Filled.Folder,
-        unselectedIcon = Icons.Outlined.Folder,
+        selectedIcon = KrasIcons.FolderFilled,
+        unselectedIcon = KrasIcons.FolderOutlined,
         testTag = "nav_files"
     ),
     TOOLS(
@@ -59,7 +57,7 @@ enum class TopLevelDestination(
         route = KrasRoutes.FAVORITES,
         labelRes = R.string.nav_favorites,
         selectedIcon = Icons.Filled.Star,
-        unselectedIcon = Icons.Outlined.StarBorder,
+        unselectedIcon = KrasIcons.StarBorder,
         testTag = "nav_favorites"
     ),
     SETTINGS(

@@ -19,9 +19,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -53,6 +51,7 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.core.FileFormatters
 import com.example.core.PdfShareAndPrint
+import com.example.core.currentLocale
 import com.example.domain.model.PdfBookmark
 import com.example.domain.model.PdfDocumentItem
 import com.example.presentation.components.DeleteDocumentDialog
@@ -61,6 +60,7 @@ import com.example.presentation.components.EmptyDocumentsIllustration
 import com.example.presentation.components.MoveToFolderDialog
 import com.example.presentation.components.RenameDocumentDialog
 import com.example.presentation.workspace.WorkspaceUiState
+import com.example.ui.icons.KrasIcons
 import com.example.ui.theme.JetBrainsMonoFamily
 import java.io.File
 
@@ -73,8 +73,11 @@ fun FavoritesScreen(
     onRenameDocument: (PdfDocumentItem, String) -> Unit,
     onDuplicateDocument: (PdfDocumentItem) -> Unit,
     onMoveDocument: (Long, String) -> Unit,
+    onExportDocument: (PdfDocumentItem) -> Unit,
     onDeleteDocument: (PdfDocumentItem) -> Unit,
     onDeleteBookmark: (Long) -> Unit,
+    onRequestThumbnail: (PdfDocumentItem) -> Unit,
+    onShareOrPrintError: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -181,9 +184,19 @@ fun FavoritesScreen(
                                 onRename = { renameTarget = doc },
                                 onDuplicate = { onDuplicateDocument(doc) },
                                 onMoveFolder = { moveTarget = doc },
-                                onShare = { PdfShareAndPrint.sharePdf(context, File(doc.localPath), doc.displayName) },
-                                onPrint = { PdfShareAndPrint.printPdf(context, File(doc.localPath), doc.displayName) },
-                                onDelete = { deleteTarget = doc }
+                                onExportDevice = { onExportDocument(doc) },
+                                onShare = {
+                                    if (!PdfShareAndPrint.sharePdf(context, File(doc.localPath), doc.displayName)) {
+                                        onShareOrPrintError()
+                                    }
+                                },
+                                onPrint = {
+                                    if (!PdfShareAndPrint.printPdf(context, File(doc.localPath), doc.displayName)) {
+                                        onShareOrPrintError()
+                                    }
+                                },
+                                onDelete = { deleteTarget = doc },
+                                onRequestThumbnail = onRequestThumbnail
                             )
                         }
                     }
@@ -251,6 +264,7 @@ private fun BookmarkRowCard(
     onDelete: () -> Unit
 ) {
     val context = LocalContext.current
+    val activeLocale = remember(context) { context.currentLocale() }
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -273,7 +287,7 @@ private fun BookmarkRowCard(
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
-                        imageVector = Icons.Filled.Bookmark,
+                        imageVector = KrasIcons.Bookmark,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(22.dp)
@@ -320,14 +334,14 @@ private fun BookmarkRowCard(
                 }
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                    text = FileFormatters.formatDate(bookmark.createdAt),
+                    text = FileFormatters.formatDate(bookmark.createdAt, activeLocale),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
                 )
             }
             IconButton(onClick = onDelete) {
                 Icon(
-                    imageVector = Icons.Filled.DeleteOutline,
+                    imageVector = KrasIcons.DeleteOutline,
                     contentDescription = context.getString(R.string.action_delete),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                 )

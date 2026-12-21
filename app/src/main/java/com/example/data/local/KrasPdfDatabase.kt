@@ -101,6 +101,12 @@ interface DocumentDao {
     @Query("UPDATE documents SET thumbnailPath = :thumbnailPath WHERE id = :id")
     suspend fun updateThumbnail(id: Long, thumbnailPath: String?)
 
+    @Query("UPDATE documents SET thumbnailPath = NULL")
+    suspend fun clearAllThumbnails()
+
+    @Query("UPDATE documents SET folderName = :targetFolder WHERE folderName = :sourceFolder")
+    suspend fun moveDocumentsBetweenFolders(sourceFolder: String, targetFolder: String)
+
     @Query("DELETE FROM documents WHERE id = :id")
     suspend fun deleteById(id: Long)
 }
