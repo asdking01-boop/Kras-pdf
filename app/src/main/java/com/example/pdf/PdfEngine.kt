@@ -143,6 +143,16 @@ class PdfEngine(private val context: Context) {
             }
         }
 
+    /** Fast, lightweight page-count probe using Android's native PDF renderer. */
+    suspend fun getPageCountFast(file: File): Result<Int> = withContext(Dispatchers.IO) {
+        runCatching {
+            if (!file.exists() || !file.canRead()) throw IllegalStateException("File not found")
+            ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
+                PdfRenderer(pfd).use { renderer -> renderer.pageCount }
+            }
+        }
+    }
+
     suspend fun renderPage(
         file: File,
         pageIndex: Int,
