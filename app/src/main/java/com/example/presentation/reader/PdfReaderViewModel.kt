@@ -65,9 +65,7 @@ class PdfReaderViewModel(
             val prefs = preferencesRepository.preferencesFlow.first()
             val doc = repository.getDocumentById(documentId)
             if (doc == null) {
-                _uiState.update {
-                    it.copy(isLoading = false, loadError = PdfLoadError.FileNotFound)
-                }
+                _uiState.update { it.copy(isLoading = false, loadError = PdfLoadError.FileNotFound) }
                 return@launch
             }
             val file = File(doc.localPath)
@@ -78,6 +76,50 @@ class PdfReaderViewModel(
                 return@launch
             }
 
+            // Fast path: let Android's native renderer open ordinary PDFs immediately.
+            // PDFBox metadata inspection is intentionally moved off the first-paint path.
+            val fastPageCount = if (password == null) {
+                repository.pdfEngine.getPageCountFast(file).getOrNull()
+            } else null
+
+            if (fastPageCount != null && fastPageCount > 0) {
+                val startPage = when {
+                    initialPageArg >= 0 -> initialPageArg.coerceIn(0, fastPageCount - 1)
+                    else -> doc.lastReadPage.coerceIn(0, fastPageCount - 1)
+                }
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        document = doc,
+                        renderFile = file,
+                        pageCount = fastPageCount,
+                        currentPage = startPage,
+                        viewMode = prefs.defaultViewMode,
+                        zoomPreference = prefs.defaultZoom,
+                        keepScreenOn = prefs.keepScreenOn,
+                        metadata = null,
+                        loadError = null
+                    )
+                }
+                repository.updateReadingProgress(doc.id, startPage)
+
+                // Populate title/author/version details after the first page can already render.
+                launch {
+                    when (val inspection = repository.pdfEngine.inspectPdf(file)) {
+                        is PdfInspectionResult.Success -> {
+                            _uiState.update { state ->
+                                if (state.document?.id == doc.id && state.renderFile == file) {
+                                    state.copy(metadata = inspection.metadata)
+                                } else state
+                            }
+                        }
+                        else -> Unit
+                    }
+                }
+                return@launch
+            }
+
+            // Fallback retains PDFBox handling for encrypted, damaged, or unsupported files.
             when (val inspection = repository.pdfEngine.inspectPdf(file, password)) {
                 is PdfInspectionResult.Success -> {
                     var targetRenderFile = file
