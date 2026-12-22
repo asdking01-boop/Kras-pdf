@@ -132,9 +132,16 @@ class WorkspaceViewModel(
         }
     }
 
+    private val inFlightThumbnails = java.util.concurrent.ConcurrentHashMap.newKeySet<Long>()
+
     fun ensureThumbnail(document: PdfDocumentItem) {
+        if (!inFlightThumbnails.add(document.id)) return
         viewModelScope.launch {
-            repository.ensureThumbnail(document)
+            try {
+                repository.ensureThumbnail(document)
+            } finally {
+                inFlightThumbnails.remove(document.id)
+            }
         }
     }
 

@@ -4,6 +4,9 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
@@ -355,7 +358,11 @@ fun KrasPdfAppRoot(
                                     type = NavType.IntType
                                     defaultValue = -1
                                 }
-                            )
+                            ),
+                            enterTransition = { fadeIn(animationSpec = tween(100)) },
+                            exitTransition = { fadeOut(animationSpec = tween(100)) },
+                            popEnterTransition = { fadeIn(animationSpec = tween(100)) },
+                            popExitTransition = { fadeOut(animationSpec = tween(100)) }
                         ) { entry ->
                             val docId = entry.arguments?.getLong("documentId") ?: -1L
                             val pageArg = entry.arguments?.getInt("page") ?: -1

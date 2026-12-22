@@ -18,6 +18,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -87,8 +89,14 @@ class PdfReaderViewModel(
     private fun loadDocument(password: String? = null) {
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, loadError = null) }
-            val prefs = preferencesRepository.preferencesFlow.first()
-            val doc = repository.getDocumentById(documentId)
+
+            // Load preferences and Room document record in parallel to shave startup latency
+            val (prefs, doc) = coroutineScope {
+                val prefsDeferred = async { preferencesRepository.preferencesFlow.first() }
+                val docDeferred = async { repository.getDocumentById(documentId) }
+                prefsDeferred.await() to docDeferred.await()
+            }
+
             if (doc == null) {
                 _uiState.update { it.copy(isLoading = false, loadError = PdfLoadError.FileNotFound) }
                 return@launch
@@ -102,7 +110,7 @@ class PdfReaderViewModel(
             }
 
             // Fast path: let Android's pooled native PdfRenderer open ordinary PDFs immediately.
-            // PDFBox metadata inspection is intentionally deferred until the user opens Document Info.
+            // PDFBox metadata inspection is deferred until the user opens Document Info.
             val fastPageCount = if (password == null) {
                 repository.pdfEngine.getPageCountFast(file).getOrNull()
             } else null
@@ -113,6 +121,16 @@ class PdfReaderViewModel(
                     else -> doc.lastReadPage.coerceIn(0, fastPageCount - 1)
                 }
                 lastPersistedPage = startPage
+
+                // Pre-warm a tiny 460px instant preview of startPage (~15-35ms) so Frame 0 shows
+                // the page immediately instead of a loading spinner!
+                repository.pdfEngine.renderPage(
+                    file = file,
+                    pageIndex = startPage,
+                    targetWidthPx = FAST_PREVIEW_WIDTH_PX,
+                    extraRotationDegrees = 0
+                )
+
                 _uiState.update {
                     it.copy(
                         isLoading = false,
@@ -128,7 +146,8 @@ class PdfReaderViewModel(
                         loadError = null
                     )
                 }
-                repository.updateReadingProgress(doc.id, startPage)
+                // Persist lastOpenedAt asynchronously without blocking UI render
+                launch { repository.updateReadingProgress(doc.id, startPage) }
                 return@launch
             }
 
@@ -161,6 +180,12 @@ class PdfReaderViewModel(
                         else -> doc.lastReadPage.coerceIn(0, (inspection.pageCount - 1).coerceAtLeast(0))
                     }
                     lastPersistedPage = startPage
+                    repository.pdfEngine.renderPage(
+                        file = targetRenderFile,
+                        pageIndex = startPage,
+                        targetWidthPx = FAST_PREVIEW_WIDTH_PX,
+                        extraRotationDegrees = 0
+                    )
                     _uiState.update {
                         it.copy(
                             isLoading = false,
@@ -176,7 +201,7 @@ class PdfReaderViewModel(
                             loadError = null
                         )
                     }
-                    repository.updateReadingProgress(doc.id, startPage)
+                    launch { repository.updateReadingProgress(doc.id, startPage) }
                 }
                 is PdfInspectionResult.PasswordRequired -> {
                     _uiState.update {
@@ -234,9 +259,19 @@ class PdfReaderViewModel(
         )
     }
 
-    suspend fun getPageAspectRatio(pageIndex: Int): Float {
-        val file = _uiState.value.renderFile ?: return 0.707f
-        return repository.pdfEngine.getPageAspectRatio(file, pageIndex)
+    fun getBestCachedBitmap(pageIndex: Int, preferredWidthPx: Int): Bitmap? {
+        val file = _uiState.value.renderFile ?: return null
+        return repository.pdfEngine.getBestCachedPageBitmap(
+            file = file,
+            pageIndex = pageIndex,
+            preferredWidthPx = preferredWidthPx,
+            extraRotationDegrees = _uiState.value.rotationDegrees
+        )
+    }
+
+    fun getCachedAspectRatio(pageIndex: Int): Float? {
+        val file = _uiState.value.renderFile ?: return null
+        return repository.pdfEngine.getCachedPageAspectRatio(file, pageIndex)
     }
 
     suspend fun renderPageBitmap(pageIndex: Int, targetWidthPx: Int): Result<Bitmap> {
@@ -250,7 +285,8 @@ class PdfReaderViewModel(
     }
 
     /**
-     * Lightly prefetches adjacent pages into the LRU cache once scrolling settles on a page.
+     * Softly prefetches adjacent pages into the LRU cache after scrolling settles (300ms delay)
+     * so prefetching NEVER competes with the currently visible page.
      */
     fun prefetchAdjacentPages(pageIndex: Int, targetWidthPx: Int) {
         val file = _uiState.value.renderFile ?: return
@@ -259,7 +295,7 @@ class PdfReaderViewModel(
         val rotation = _uiState.value.rotationDegrees
         prefetchJob?.cancel()
         prefetchJob = viewModelScope.launch {
-            delay(140)
+            delay(300)
             val targets = listOf(pageIndex + 1, pageIndex - 1).filter { it in 0 until count }
             for (target in targets) {
                 repository.pdfEngine.renderPage(
@@ -478,6 +514,7 @@ class PdfReaderViewModel(
     }
 
     companion object {
+        const val FAST_PREVIEW_WIDTH_PX = 460
         private val cleanupScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
         fun factory(

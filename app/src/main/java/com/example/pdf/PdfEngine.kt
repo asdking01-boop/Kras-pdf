@@ -81,13 +81,15 @@ data class PdfFastProbeResult(
 class PdfEngine(private val context: Context) {
 
     private val appContext = context.applicationContext
-    private val renderMutex = Mutex()
+    // Dedicated mutex for interactive Reader rendering so background thumbnails NEVER block opening/scrolling
+    private val readerMutex = Mutex()
+    private val thumbnailMutex = Mutex()
 
     @Volatile
     private var pdfBoxInitialized = false
     private val pdfBoxInitLock = Any()
 
-    // Pooled PdfRenderer session to avoid reopening & reparsing the PDF on every single page scroll
+    // Pooled PdfRenderer session dedicated to interactive reading
     private var activeRendererPath: String? = null
     private var activeRendererLastModified: Long = -1L
     private var activePfd: ParcelFileDescriptor? = null
@@ -104,6 +106,13 @@ class PdfEngine(private val context: Context) {
             return (value.allocationByteCount / 1024).coerceAtLeast(1)
         }
     }
+
+    /**
+     * Uses up to 24 MB of fast RAM and spills to temporary disk storage only for very large PDFs.
+     * Avoids slow flash disk I/O that setupTempFileOnly() incurs on every PDFBox operation.
+     */
+    private fun pdfBoxMemorySetting(): MemoryUsageSetting =
+        MemoryUsageSetting.setupMixed(24L * 1024L * 1024L)
 
     internal fun ensurePdfBoxInitialized() {
         if (!pdfBoxInitialized) {
@@ -126,7 +135,7 @@ class PdfEngine(private val context: Context) {
     }
 
     suspend fun closeActiveRenderer(onlyIfPathMatches: String? = null) {
-        renderMutex.withLock {
+        readerMutex.withLock {
             if (onlyIfPathMatches == null || activeRendererPath == onlyIfPathMatches) {
                 closeActiveRendererLocked()
             }
@@ -206,14 +215,14 @@ class PdfEngine(private val context: Context) {
 
     /**
      * Ultra-fast native probe for document registration & import validation.
-     * Avoids invoking heavy PDFBox parsing for normal unencrypted PDFs.
+     * Uses the pooled reader renderer so immediately opening the imported file reuses the open session!
      */
     suspend fun probePdfFast(file: File): Result<PdfFastProbeResult> = withContext(Dispatchers.IO) {
         if (!file.exists() || !file.canRead()) {
             return@withContext Result.failure(IllegalStateException("File not found"))
         }
         try {
-            val count = renderMutex.withLock {
+            val count = readerMutex.withLock {
                 val renderer = getOrOpenRendererLocked(file)
                 renderer.pageCount
             }
@@ -223,10 +232,8 @@ class PdfEngine(private val context: Context) {
                 Result.success(PdfFastProbeResult(pageCount = count, isPasswordProtected = false))
             }
         } catch (sec: SecurityException) {
-            // Android PdfRenderer throws SecurityException for password-protected PDFs
             Result.success(PdfFastProbeResult(pageCount = 0, isPasswordProtected = true))
         } catch (e: Exception) {
-            // Fallback to PDFBox inspection for edge-case/encrypted files or non-Android test environments
             when (val inspected = inspectPdf(file)) {
                 is PdfInspectionResult.Success -> Result.success(
                     PdfFastProbeResult(
@@ -251,9 +258,9 @@ class PdfEngine(private val context: Context) {
             ensurePdfBoxInitialized()
             try {
                 val doc = if (password != null) {
-                    PDDocument.load(file, password, MemoryUsageSetting.setupTempFileOnly())
+                    PDDocument.load(file, password, pdfBoxMemorySetting())
                 } else {
-                    PDDocument.load(file, MemoryUsageSetting.setupTempFileOnly())
+                    PDDocument.load(file, pdfBoxMemorySetting())
                 }
                 doc.use { pd ->
                     val info = pd.documentInformation
@@ -290,7 +297,7 @@ class PdfEngine(private val context: Context) {
             ensurePdfBoxInitialized()
             val tempFile = File(getTempDecryptedDir(), "tmp_${System.nanoTime()}.pdf")
             runCatching {
-                PDDocument.load(sourceFile, password, MemoryUsageSetting.setupTempFileOnly()).use { pd ->
+                PDDocument.load(sourceFile, password, pdfBoxMemorySetting()).use { pd ->
                     pd.isAllSecurityToBeRemoved = true
                     pd.save(tempFile)
                 }
@@ -304,10 +311,16 @@ class PdfEngine(private val context: Context) {
     suspend fun getPageCountFast(file: File): Result<Int> = withContext(Dispatchers.IO) {
         runCatching {
             if (!file.exists() || !file.canRead()) throw IllegalStateException("File not found")
-            renderMutex.withLock {
+            readerMutex.withLock {
                 getOrOpenRendererLocked(file).pageCount
             }
         }
+    }
+
+    /** Lock-free cached aspect ratio lookup (width / height), returning null if page hasn't been opened yet. */
+    fun getCachedPageAspectRatio(file: File, pageIndex: Int): Float? {
+        val key = "${file.absolutePath}_${file.lastModified()}_$pageIndex"
+        return pageAspectCache[key]
     }
 
     /** Returns width/height aspect ratio for a page (cached), so placeholders match real page proportions. */
@@ -315,7 +328,7 @@ class PdfEngine(private val context: Context) {
         val key = "${file.absolutePath}_${file.lastModified()}_$pageIndex"
         pageAspectCache[key]?.let { return@withContext it }
         runCatching {
-            renderMutex.withLock {
+            readerMutex.withLock {
                 pageAspectCache[key]?.let { return@withLock it }
                 val renderer = getOrOpenRendererLocked(file)
                 if (pageIndex !in 0 until renderer.pageCount) return@withLock 0.707f
@@ -341,6 +354,32 @@ class PdfEngine(private val context: Context) {
         return pageCache.get(cacheKey)?.takeIf { !it.isRecycled }
     }
 
+    /**
+     * Returns the exact cached bitmap if present, or falls back to any already-cached preview bitmap
+     * for the same page & rotation so Frame 0 displays instantly without a spinner.
+     */
+    fun getBestCachedPageBitmap(
+        file: File,
+        pageIndex: Int,
+        preferredWidthPx: Int,
+        extraRotationDegrees: Int = 0
+    ): Bitmap? {
+        getCachedPageBitmap(file, pageIndex, preferredWidthPx, extraRotationDegrees)?.let { return it }
+        val normalizedRotation = ((extraRotationDegrees % 360) + 360) % 360
+        val prefix = "${file.absolutePath}_${file.lastModified()}_${pageIndex}_"
+        val suffix = "_$normalizedRotation"
+        var best: Bitmap? = null
+        pageCache.snapshot().forEach { (k, bmp) ->
+            if (k.startsWith(prefix) && k.endsWith(suffix) && !bmp.isRecycled) {
+                val currentBest = best
+                if (currentBest == null || bmp.width > currentBest.width) {
+                    best = bmp
+                }
+            }
+        }
+        return best
+    }
+
     suspend fun renderPage(
         file: File,
         pageIndex: Int,
@@ -360,7 +399,8 @@ class PdfEngine(private val context: Context) {
             }
         }
 
-        renderMutex.withLock {
+        currentCoroutineContext().ensureActive()
+        readerMutex.withLock {
             currentCoroutineContext().ensureActive()
             pageCache.get(cacheKey)?.let { cached ->
                 if (!cached.isRecycled) {
@@ -408,6 +448,10 @@ class PdfEngine(private val context: Context) {
         }
     }
 
+    /**
+     * Generates a lightweight JPEG thumbnail on an isolated [thumbnailMutex] so background thumbnail
+     * generation NEVER contends with interactive PDF reading or evicts the reader's pooled PdfRenderer.
+     */
     suspend fun generateThumbnail(file: File, documentKey: String): String? = withContext(Dispatchers.IO) {
         if (!file.exists()) return@withContext null
         val keyDigest = sha256Short(documentKey)
@@ -415,13 +459,51 @@ class PdfEngine(private val context: Context) {
         if (thumbFile.exists() && thumbFile.length() > 0L) {
             return@withContext thumbFile.absolutePath
         }
-        val rendered = renderPage(file, pageIndex = 0, targetWidthPx = 300).getOrNull() ?: return@withContext null
-        runCatching {
-            FileOutputStream(thumbFile).use { out ->
-                rendered.compress(Bitmap.CompressFormat.JPEG, 80, out)
+
+        // Fast path: reuse an already-rendered page 0 bitmap from memory cache if available!
+        getBestCachedPageBitmap(file, pageIndex = 0, preferredWidthPx = 300, extraRotationDegrees = 0)?.let { cached ->
+            val saved = runCatching {
+                val scaled = downscaleBitmapIfNeeded(cached, 320)
+                try {
+                    FileOutputStream(thumbFile).use { out ->
+                        scaled.compress(Bitmap.CompressFormat.JPEG, 78, out)
+                    }
+                    thumbFile.absolutePath
+                } finally {
+                    if (scaled !== cached) scaled.recycle()
+                }
+            }.getOrNull()
+            if (saved != null) return@withContext saved
+        }
+
+        thumbnailMutex.withLock {
+            if (thumbFile.exists() && thumbFile.length() > 0L) {
+                return@withLock thumbFile.absolutePath
             }
-            thumbFile.absolutePath
-        }.getOrNull()
+            runCatching {
+                ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
+                    PdfRenderer(pfd).use { renderer ->
+                        if (renderer.pageCount <= 0) return@use null
+                        renderer.openPage(0).use { page ->
+                            val aspect = page.height.toFloat() / page.width.toFloat().coerceAtLeast(1f)
+                            val width = 280
+                            val height = (width * aspect).toInt().coerceIn(160, 520)
+                            val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                            try {
+                                Canvas(bmp).drawColor(Color.WHITE)
+                                page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                                FileOutputStream(thumbFile).use { out ->
+                                    bmp.compress(Bitmap.CompressFormat.JPEG, 78, out)
+                                }
+                                thumbFile.absolutePath
+                            } finally {
+                                bmp.recycle()
+                            }
+                        }
+                    }
+                }
+            }.getOrNull()
+        }
     }
 
     suspend fun extractPageText(file: File, pageIndex: Int, password: String? = null): Result<String> =
@@ -790,7 +872,7 @@ class PdfEngine(private val context: Context) {
                     currentCoroutineContext().ensureActive()
                     merger.addSource(file)
                 }
-                merger.mergeDocuments(MemoryUsageSetting.setupTempFileOnly())
+                merger.mergeDocuments(pdfBoxMemorySetting())
                 outputFile
             }.onFailure {
                 outputFile.delete()
@@ -807,7 +889,7 @@ class PdfEngine(private val context: Context) {
         }
         ensurePdfBoxInitialized()
         runCatching {
-            PDDocument.load(sourceFile, MemoryUsageSetting.setupTempFileOnly()).use { src ->
+            PDDocument.load(sourceFile, pdfBoxMemorySetting()).use { src ->
                 PDDocument().use { dst ->
                     dst.documentInformation.creator = "KRAS PDF"
                     for (idx in pageIndicesZeroBased) {
@@ -842,7 +924,7 @@ class PdfEngine(private val context: Context) {
     ): Result<File> = withContext(Dispatchers.IO) {
         ensurePdfBoxInitialized()
         runCatching {
-            PDDocument.load(sourceFile, MemoryUsageSetting.setupTempFileOnly()).use { doc ->
+            PDDocument.load(sourceFile, pdfBoxMemorySetting()).use { doc ->
                 if (targetPageZeroBased == null) {
                     for (i in 0 until doc.numberOfPages) {
                         currentCoroutineContext().ensureActive()
@@ -868,7 +950,7 @@ class PdfEngine(private val context: Context) {
     ): Result<File> = withContext(Dispatchers.IO) {
         ensurePdfBoxInitialized()
         runCatching {
-            PDDocument.load(sourceFile, MemoryUsageSetting.setupTempFileOnly()).use { doc ->
+            PDDocument.load(sourceFile, pdfBoxMemorySetting()).use { doc ->
                 val validDeletions = pagesToDeleteZeroBased.filter { it in 0 until doc.numberOfPages }.toSet()
                 if (validDeletions.isEmpty()) {
                     throw IllegalArgumentException("No valid pages selected for deletion")
@@ -902,7 +984,7 @@ class PdfEngine(private val context: Context) {
         ensurePdfBoxInitialized()
         runCatching {
             val originalSize = sourceFile.length()
-            PDDocument.load(sourceFile, MemoryUsageSetting.setupTempFileOnly()).use { doc ->
+            PDDocument.load(sourceFile, pdfBoxMemorySetting()).use { doc ->
                 val visitedForms = hashSetOf<Any>()
                 for (i in 0 until doc.numberOfPages) {
                     currentCoroutineContext().ensureActive()
@@ -980,7 +1062,7 @@ class PdfEngine(private val context: Context) {
         }
         ensurePdfBoxInitialized()
         runCatching {
-            PDDocument.load(sourceFile, MemoryUsageSetting.setupTempFileOnly()).use { doc ->
+            PDDocument.load(sourceFile, pdfBoxMemorySetting()).use { doc ->
                 val permissions = AccessPermission()
                 val policy = StandardProtectionPolicy(ownerPassword, userPassword, permissions).apply {
                     encryptionKeyLength = 128
@@ -1004,7 +1086,7 @@ class PdfEngine(private val context: Context) {
     ): Result<File> = withContext(Dispatchers.IO) {
         ensurePdfBoxInitialized()
         runCatching {
-            PDDocument.load(sourceFile, password, MemoryUsageSetting.setupTempFileOnly()).use { doc ->
+            PDDocument.load(sourceFile, password, pdfBoxMemorySetting()).use { doc ->
                 doc.isAllSecurityToBeRemoved = true
                 doc.save(outputFile)
             }
@@ -1031,7 +1113,7 @@ class PdfEngine(private val context: Context) {
         ensurePdfBoxInitialized()
         runCatching {
             val safeOpacity = opacity.coerceIn(0.08f, 0.7f)
-            PDDocument.load(sourceFile, MemoryUsageSetting.setupTempFileOnly()).use { doc ->
+            PDDocument.load(sourceFile, pdfBoxMemorySetting()).use { doc ->
                 val total = doc.numberOfPages
                 val useBitmapWatermark = cleanMark.isNotEmpty() && !isWinAnsiOnly(cleanMark)
                 val unicodeWatermarkBitmap = if (useBitmapWatermark) {
@@ -1188,9 +1270,9 @@ class PdfEngine(private val context: Context) {
 
     private fun loadPdDocument(file: File, password: String?): PDDocument {
         return if (password != null) {
-            PDDocument.load(file, password, MemoryUsageSetting.setupTempFileOnly())
+            PDDocument.load(file, password, pdfBoxMemorySetting())
         } else {
-            PDDocument.load(file, MemoryUsageSetting.setupTempFileOnly())
+            PDDocument.load(file, pdfBoxMemorySetting())
         }
     }
 

@@ -168,7 +168,6 @@ fun PdfReaderScreen(
     val context = LocalContext.current
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
-    val scope = rememberCoroutineScope()
 
     var chromeVisible by remember { mutableStateOf(true) }
     var searchBarOpen by remember { mutableStateOf(false) }
@@ -195,52 +194,12 @@ fun PdfReaderScreen(
         }
     }
 
-    val listState = rememberLazyListState()
-    val pagerState = rememberPagerState(
-        initialPage = uiState.currentPage.coerceAtLeast(0),
-        pageCount = { uiState.pageCount.coerceAtLeast(1) }
-    )
-
-    // Keep listState & pagerState synced both on initial document load AND when toggling Continuous <-> Single Page
-    LaunchedEffect(uiState.renderFile, uiState.pageCount, uiState.viewMode) {
-        if (uiState.pageCount > 0) {
-            val target = uiState.currentPage.coerceIn(0, uiState.pageCount - 1)
-            if (uiState.viewMode == ReaderViewMode.CONTINUOUS) {
-                listState.scrollToItem(target)
-            } else if (pagerState.currentPage != target) {
-                pagerState.scrollToPage(target)
-            }
-        }
-    }
-
-    // Track continuous scroll page
-    LaunchedEffect(listState, uiState.viewMode, uiState.pageCount) {
-        if (uiState.viewMode == ReaderViewMode.CONTINUOUS && uiState.pageCount > 0) {
-            snapshotFlow { listState.firstVisibleItemIndex }
-                .distinctUntilChanged()
-                .collect { index -> viewModel.onPageChanged(index) }
-        }
-    }
-
-    // Track single-page pager index
-    LaunchedEffect(pagerState, uiState.viewMode, uiState.pageCount) {
-        if (uiState.viewMode == ReaderViewMode.SINGLE_PAGE && uiState.pageCount > 0) {
-            snapshotFlow { pagerState.currentPage }
-                .distinctUntilChanged()
-                .collect { page -> viewModel.onPageChanged(page) }
-        }
-    }
+    var pendingJump by remember { mutableStateOf<Pair<Int, Long>?>(null) }
 
     fun jumpToPage(pageIndex: Int) {
         val target = pageIndex.coerceIn(0, (uiState.pageCount - 1).coerceAtLeast(0))
         viewModel.onPageChanged(target)
-        scope.launch {
-            if (uiState.viewMode == ReaderViewMode.CONTINUOUS) {
-                listState.scrollToItem(target)
-            } else {
-                pagerState.scrollToPage(target)
-            }
-        }
+        pendingJump = target to System.nanoTime()
     }
 
     val activeColorFilter = when (uiState.readingFilter) {
@@ -283,166 +242,219 @@ fun PdfReaderScreen(
                 }
 
                 uiState.pageCount > 0 -> {
-                    var panOffset by remember { mutableStateOf(Offset.Zero) }
-                    val scale = uiState.zoomScale
-                    val currentScaleState by rememberUpdatedState(scale)
+                    // Initialize listState & pagerState ONLY once document is loaded at its exact startPage,
+                    // preventing wasted Page-0 rendering when resuming a multi-page PDF on page N!
+                    androidx.compose.runtime.key(uiState.renderFile) {
+                        val initialTarget = remember(uiState.renderFile) {
+                            uiState.currentPage.coerceIn(0, (uiState.pageCount - 1).coerceAtLeast(0))
+                        }
+                        val listState = rememberLazyListState(initialFirstVisibleItemIndex = initialTarget)
+                        val pagerState = rememberPagerState(
+                            initialPage = initialTarget,
+                            pageCount = { uiState.pageCount.coerceAtLeast(1) }
+                        )
 
-                    LaunchedEffect(scale) {
-                        if (scale <= 1.02f) panOffset = Offset.Zero
-                    }
-
-                    BoxWithConstraints(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .pointerInput(Unit) {
-                                detectTapGestures(
-                                    onTap = { chromeVisible = !chromeVisible },
-                                    onDoubleTap = {
-                                        if (currentScaleState > 1.2f) {
-                                            viewModel.setZoomScale(1f)
-                                            panOffset = Offset.Zero
-                                        } else {
-                                            viewModel.setZoomScale(2.0f)
-                                        }
-                                    }
-                                )
+                        // Sync scroll position when toggling Continuous <-> Single Page
+                        LaunchedEffect(uiState.viewMode) {
+                            val target = uiState.currentPage.coerceIn(0, uiState.pageCount - 1)
+                            if (uiState.viewMode == ReaderViewMode.CONTINUOUS) {
+                                listState.scrollToItem(target)
+                            } else if (pagerState.currentPage != target) {
+                                pagerState.scrollToPage(target)
                             }
-                            // Non-blocking pinch & pan gesture: lets 1-finger scroll/swipe pass freely
-                            // to LazyColumn/HorizontalPager when not zoomed, and clamps pan inside viewport!
-                            .pointerInput(uiState.viewMode, uiState.pageCount) {
-                                awaitEachGesture {
-                                    awaitFirstDown(requireUnconsumed = false)
-                                    do {
-                                        val event = awaitPointerEvent()
-                                        val pressedCount = event.changes.count { it.pressed }
-                                        val zoomChange = event.calculateZoom()
-                                        val panChange = event.calculatePan()
+                        }
 
-                                        if (pressedCount >= 2 && abs(zoomChange - 1f) > 0.004f) {
-                                            val nextScale = (currentScaleState * zoomChange).coerceIn(0.75f, 4.0f)
-                                            viewModel.setZoomScale(nextScale)
-                                            val maxX = ((size.width * (nextScale - 1f)) / 2f).coerceAtLeast(0f)
-                                            val maxY = ((size.height * (nextScale - 1f)) / 2f).coerceAtLeast(0f)
-                                            panOffset = Offset(
-                                                x = (panOffset.x + panChange.x).coerceIn(-maxX, maxX),
-                                                y = (panOffset.y + panChange.y).coerceIn(-maxY, maxY)
-                                            )
-                                            event.changes.forEach { if (it.positionChanged()) it.consume() }
-                                        } else if (currentScaleState > 1.02f && panChange != Offset.Zero) {
-                                            val maxX = ((size.width * (currentScaleState - 1f)) / 2f).coerceAtLeast(0f)
-                                            val maxY = ((size.height * (currentScaleState - 1f)) / 2f).coerceAtLeast(0f)
-                                            val nextX = (panOffset.x + panChange.x).coerceIn(-maxX, maxX)
-                                            val nextY = (panOffset.y + panChange.y).coerceIn(-maxY, maxY)
-                                            val movedHorizontally = abs(nextX - panOffset.x) > 0.5f
-                                            val movedVertically = abs(nextY - panOffset.y) > 0.5f
-                                            panOffset = Offset(nextX, nextY)
-                                            if (movedHorizontally || movedVertically) {
-                                                event.changes.forEach { if (it.positionChanged()) it.consume() }
+                        // Execute explicit jump requests (search hit, slider, Go-to-Page, bookmark)
+                        LaunchedEffect(pendingJump) {
+                            val jump = pendingJump ?: return@LaunchedEffect
+                            val target = jump.first.coerceIn(0, uiState.pageCount - 1)
+                            if (uiState.viewMode == ReaderViewMode.CONTINUOUS) {
+                                listState.scrollToItem(target)
+                            } else {
+                                pagerState.scrollToPage(target)
+                            }
+                        }
+
+                        // Track continuous scroll page
+                        LaunchedEffect(listState, uiState.viewMode, uiState.pageCount) {
+                            if (uiState.viewMode == ReaderViewMode.CONTINUOUS) {
+                                snapshotFlow { listState.firstVisibleItemIndex }
+                                    .distinctUntilChanged()
+                                    .collect { index -> viewModel.onPageChanged(index) }
+                            }
+                        }
+
+                        // Track single-page pager index
+                        LaunchedEffect(pagerState, uiState.viewMode, uiState.pageCount) {
+                            if (uiState.viewMode == ReaderViewMode.SINGLE_PAGE) {
+                                snapshotFlow { pagerState.currentPage }
+                                    .distinctUntilChanged()
+                                    .collect { page -> viewModel.onPageChanged(page) }
+                            }
+                        }
+
+                        var panOffset by remember { mutableStateOf(Offset.Zero) }
+                        val scale = uiState.zoomScale
+                        val currentScaleState by rememberUpdatedState(scale)
+
+                        LaunchedEffect(scale) {
+                            if (scale <= 1.02f) panOffset = Offset.Zero
+                        }
+
+                        BoxWithConstraints(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .pointerInput(Unit) {
+                                    detectTapGestures(
+                                        onTap = { chromeVisible = !chromeVisible },
+                                        onDoubleTap = {
+                                            if (currentScaleState > 1.2f) {
+                                                viewModel.setZoomScale(1f)
+                                                panOffset = Offset.Zero
+                                            } else {
+                                                viewModel.setZoomScale(2.0f)
                                             }
                                         }
-                                    } while (event.changes.any { it.pressed })
-                                }
-                            }
-                    ) {
-                        val density = LocalDensity.current
-                        // Discrete width buckets prevent re-rendering on every pinch frame and eliminate white flicker
-                        val baseWidthPx = remember(maxWidth, density) {
-                            with(density) { maxWidth.toPx().toInt().coerceIn(480, 1440) }
-                        }
-                        val renderTierMultiplier = when {
-                            scale <= 1.25f -> 1.0f
-                            scale <= 1.9f -> 1.5f
-                            else -> 2.0f
-                        }
-                        val renderWidthPx = remember(baseWidthPx, renderTierMultiplier) {
-                            (baseWidthPx * renderTierMultiplier).toInt().coerceIn(480, 2200)
-                        }
-
-                        // Softly prefetch adjacent pages when resting on current page
-                        LaunchedEffect(uiState.currentPage, renderWidthPx, uiState.rotationDegrees) {
-                            viewModel.prefetchAdjacentPages(uiState.currentPage, renderWidthPx)
-                        }
-
-                        if (uiState.viewMode == ReaderViewMode.CONTINUOUS) {
-                            LazyColumn(
-                                state = listState,
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .graphicsLayer(
-                                        scaleX = scale,
-                                        scaleY = scale,
-                                        translationX = panOffset.x,
-                                        translationY = panOffset.y
-                                    ),
-                                contentPadding = PaddingValues(
-                                    top = 84.dp,
-                                    bottom = 120.dp,
-                                    start = if (uiState.zoomPreference == ZoomPreference.FIT_PAGE) 24.dp else 8.dp,
-                                    end = if (uiState.zoomPreference == ZoomPreference.FIT_PAGE) 24.dp else 8.dp
-                                ),
-                                verticalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                items(uiState.pageCount, key = { "pdf_page_$it" }) { pageIdx ->
-                                    val isSearchHit = pageIdx in uiState.searchMatchingPages
-                                    PdfPageItem(
-                                        pageIndex = pageIdx,
-                                        totalPages = uiState.pageCount,
-                                        renderWidthPx = renderWidthPx,
-                                        rotationDegrees = uiState.rotationDegrees,
-                                        isSearchHit = isSearchHit,
-                                        colorFilter = activeColorFilter,
-                                        getCachedBitmap = { w -> viewModel.getCachedBitmap(pageIdx, w) },
-                                        getPageAspectRatio = { viewModel.getPageAspectRatio(pageIdx) },
-                                        renderPage = { w -> viewModel.renderPageBitmap(pageIdx, w) }
                                     )
                                 }
+                                .pointerInput(uiState.viewMode, uiState.pageCount) {
+                                    awaitEachGesture {
+                                        awaitFirstDown(requireUnconsumed = false)
+                                        do {
+                                            val event = awaitPointerEvent()
+                                            val pressedCount = event.changes.count { it.pressed }
+                                            val zoomChange = event.calculateZoom()
+                                            val panChange = event.calculatePan()
+
+                                            if (pressedCount >= 2 && abs(zoomChange - 1f) > 0.004f) {
+                                                val nextScale = (currentScaleState * zoomChange).coerceIn(0.75f, 4.0f)
+                                                viewModel.setZoomScale(nextScale)
+                                                val maxX = ((size.width * (nextScale - 1f)) / 2f).coerceAtLeast(0f)
+                                                val maxY = ((size.height * (nextScale - 1f)) / 2f).coerceAtLeast(0f)
+                                                panOffset = Offset(
+                                                    x = (panOffset.x + panChange.x).coerceIn(-maxX, maxX),
+                                                    y = (panOffset.y + panChange.y).coerceIn(-maxY, maxY)
+                                                )
+                                                event.changes.forEach { if (it.positionChanged()) it.consume() }
+                                            } else if (currentScaleState > 1.02f && panChange != Offset.Zero) {
+                                                val maxX = ((size.width * (currentScaleState - 1f)) / 2f).coerceAtLeast(0f)
+                                                val maxY = ((size.height * (currentScaleState - 1f)) / 2f).coerceAtLeast(0f)
+                                                val nextX = (panOffset.x + panChange.x).coerceIn(-maxX, maxX)
+                                                val nextY = (panOffset.y + panChange.y).coerceIn(-maxY, maxY)
+                                                val movedHorizontally = abs(nextX - panOffset.x) > 0.5f
+                                                val movedVertically = abs(nextY - panOffset.y) > 0.5f
+                                                panOffset = Offset(nextX, nextY)
+                                                if (movedHorizontally || movedVertically) {
+                                                    event.changes.forEach { if (it.positionChanged()) it.consume() }
+                                                }
+                                            }
+                                        } while (event.changes.any { it.pressed })
+                                    }
+                                }
+                        ) {
+                            val density = LocalDensity.current
+                            // Cap 1x base display width at 1080px (cuts pixel rasterization in half on QHD phones
+                            // while keeping crisp text; zooms up to 1620px/2048px on pinch-in)
+                            val baseWidthPx = remember(maxWidth, density) {
+                                with(density) { maxWidth.toPx().toInt().coerceIn(480, 1080) }
                             }
-                        } else {
-                            HorizontalPager(
-                                state = pagerState,
-                                userScrollEnabled = scale <= 1.05f,
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .graphicsLayer(
-                                        scaleX = scale,
-                                        scaleY = scale,
-                                        translationX = panOffset.x,
-                                        translationY = panOffset.y
+                            val renderTierMultiplier = when {
+                                scale <= 1.25f -> 1.0f
+                                scale <= 1.9f -> 1.5f
+                                else -> 1.9f
+                            }
+                            val renderWidthPx = remember(baseWidthPx, renderTierMultiplier) {
+                                (baseWidthPx * renderTierMultiplier).toInt().coerceIn(480, 2048)
+                            }
+
+                            // Softly prefetch adjacent pages after scrolling settles
+                            LaunchedEffect(uiState.currentPage, renderWidthPx, uiState.rotationDegrees) {
+                                viewModel.prefetchAdjacentPages(uiState.currentPage, renderWidthPx)
+                            }
+
+                            if (uiState.viewMode == ReaderViewMode.CONTINUOUS) {
+                                LazyColumn(
+                                    state = listState,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .graphicsLayer(
+                                            scaleX = scale,
+                                            scaleY = scale,
+                                            translationX = panOffset.x,
+                                            translationY = panOffset.y
+                                        ),
+                                    contentPadding = PaddingValues(
+                                        top = 84.dp,
+                                        bottom = 120.dp,
+                                        start = if (uiState.zoomPreference == ZoomPreference.FIT_PAGE) 24.dp else 8.dp,
+                                        end = if (uiState.zoomPreference == ZoomPreference.FIT_PAGE) 24.dp else 8.dp
                                     ),
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 84.dp)
-                            ) { pageIdx ->
-                                Box(
-                                    modifier = Modifier.fillMaxSize(),
-                                    contentAlignment = Alignment.Center
+                                    verticalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
-                                    PdfPageItem(
-                                        pageIndex = pageIdx,
-                                        totalPages = uiState.pageCount,
-                                        renderWidthPx = renderWidthPx,
-                                        rotationDegrees = uiState.rotationDegrees,
-                                        isSearchHit = pageIdx in uiState.searchMatchingPages,
-                                        colorFilter = activeColorFilter,
-                                        getCachedBitmap = { w -> viewModel.getCachedBitmap(pageIdx, w) },
-                                        getPageAspectRatio = { viewModel.getPageAspectRatio(pageIdx) },
-                                        renderPage = { w -> viewModel.renderPageBitmap(pageIdx, w) }
-                                    )
+                                    items(uiState.pageCount, key = { "pdf_page_$it" }) { pageIdx ->
+                                        val isSearchHit = pageIdx in uiState.searchMatchingPages
+                                        PdfPageItem(
+                                            pageIndex = pageIdx,
+                                            totalPages = uiState.pageCount,
+                                            renderWidthPx = renderWidthPx,
+                                            rotationDegrees = uiState.rotationDegrees,
+                                            isSearchHit = isSearchHit,
+                                            colorFilter = activeColorFilter,
+                                            getExactCachedBitmap = { w -> viewModel.getCachedBitmap(pageIdx, w) },
+                                            getBestCachedBitmap = { w -> viewModel.getBestCachedBitmap(pageIdx, w) },
+                                            getCachedAspectRatio = { viewModel.getCachedAspectRatio(pageIdx) },
+                                            renderPage = { w -> viewModel.renderPageBitmap(pageIdx, w) }
+                                        )
+                                    }
+                                }
+                            } else {
+                                HorizontalPager(
+                                    state = pagerState,
+                                    userScrollEnabled = scale <= 1.05f,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .graphicsLayer(
+                                            scaleX = scale,
+                                            scaleY = scale,
+                                            translationX = panOffset.x,
+                                            translationY = panOffset.y
+                                        ),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 84.dp)
+                                ) { pageIdx ->
+                                    Box(
+                                        modifier = Modifier.fillMaxSize(),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        PdfPageItem(
+                                            pageIndex = pageIdx,
+                                            totalPages = uiState.pageCount,
+                                            renderWidthPx = renderWidthPx,
+                                            rotationDegrees = uiState.rotationDegrees,
+                                            isSearchHit = pageIdx in uiState.searchMatchingPages,
+                                            colorFilter = activeColorFilter,
+                                            getExactCachedBitmap = { w -> viewModel.getCachedBitmap(pageIdx, w) },
+                                            getBestCachedBitmap = { w -> viewModel.getBestCachedBitmap(pageIdx, w) },
+                                            getCachedAspectRatio = { viewModel.getCachedAspectRatio(pageIdx) },
+                                            renderPage = { w -> viewModel.renderPageBitmap(pageIdx, w) }
+                                        )
+                                    }
                                 }
                             }
                         }
-                    }
 
-                    // Thin immersive reading progress bar when toolbars are hidden
-                    if (!chromeVisible && uiState.pageCount > 1) {
-                        val progress = (uiState.currentPage + 1).toFloat() / uiState.pageCount.toFloat()
-                        LinearProgressIndicator(
-                            progress = { progress },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(3.dp)
-                                .align(Alignment.BottomCenter),
-                            color = MaterialTheme.colorScheme.primary,
-                            trackColor = Color.Transparent
-                        )
+                        // Thin immersive reading progress bar when toolbars are hidden
+                        if (!chromeVisible && uiState.pageCount > 1) {
+                            val progress = (uiState.currentPage + 1).toFloat() / uiState.pageCount.toFloat()
+                            LinearProgressIndicator(
+                                progress = { progress },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(3.dp)
+                                    .align(Alignment.BottomCenter),
+                                color = MaterialTheme.colorScheme.primary,
+                                trackColor = Color.Transparent
+                            )
+                        }
                     }
                 }
             }
@@ -1244,33 +1256,46 @@ private fun PdfPageItem(
     rotationDegrees: Int,
     isSearchHit: Boolean,
     colorFilter: ColorFilter?,
-    getCachedBitmap: (Int) -> Bitmap?,
-    getPageAspectRatio: suspend () -> Float,
+    getExactCachedBitmap: (Int) -> Bitmap?,
+    getBestCachedBitmap: (Int) -> Bitmap?,
+    getCachedAspectRatio: () -> Float?,
     renderPage: suspend (Int) -> Result<Bitmap>
 ) {
     val context = LocalContext.current
-    // Keep previously displayed bitmap while sharper zoom tier renders -> ZERO white flash during pinch zoom!
-    var bitmap by remember(pageIndex) { mutableStateOf(getCachedBitmap(renderWidthPx)) }
-    var aspectRatio by remember(pageIndex) { mutableFloatStateOf(0.707f) }
+    // Seed immediately from best cached bitmap (including pre-warmed 460px preview) -> ZERO Frame-0 spinner!
+    var bitmap by remember(pageIndex) { mutableStateOf(getBestCachedBitmap(renderWidthPx)) }
+    var aspectRatio by remember(pageIndex) { mutableFloatStateOf(getCachedAspectRatio() ?: 0.707f) }
     var failed by remember(pageIndex) { mutableStateOf(false) }
 
-    LaunchedEffect(pageIndex) {
-        aspectRatio = getPageAspectRatio()
-    }
-
     LaunchedEffect(pageIndex, renderWidthPx, rotationDegrees) {
-        val cached = getCachedBitmap(renderWidthPx)
-        if (cached != null) {
-            bitmap = cached
+        val exactCached = getExactCachedBitmap(renderWidthPx)
+        if (exactCached != null) {
+            bitmap = exactCached
+            getCachedAspectRatio()?.let { aspectRatio = it }
             failed = false
             return@LaunchedEffect
         }
         failed = false
-        val res = renderPage(renderWidthPx)
-        res.onSuccess { bmp -> bitmap = bmp }
-            .onFailure {
-                if (bitmap == null) failed = true
+
+        // Pass 1 (Instant Preview): if page isn't rendered yet, draw a fast 460px preview (~20ms) first
+        val previewWidth = PdfReaderViewModel.FAST_PREVIEW_WIDTH_PX
+        if (bitmap == null && renderWidthPx > previewWidth + 120) {
+            val preview = getExactCachedBitmap(previewWidth)
+                ?: renderPage(previewWidth).getOrNull()
+            if (preview != null) {
+                bitmap = preview
+                getCachedAspectRatio()?.let { aspectRatio = it }
             }
+        }
+
+        // Pass 2 (Crisp Display): upgrade to full target resolution with zero flash
+        val res = renderPage(renderWidthPx)
+        res.onSuccess { bmp ->
+            bitmap = bmp
+            getCachedAspectRatio()?.let { aspectRatio = it }
+        }.onFailure {
+            if (bitmap == null) failed = true
+        }
     }
 
     val effectiveRatio = if (rotationDegrees % 180 != 0) {

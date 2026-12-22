@@ -77,6 +77,9 @@ interface DocumentDao {
     @Query("SELECT * FROM documents WHERE localPath = :path LIMIT 1")
     suspend fun getByPath(path: String): DocumentEntity?
 
+    @Query("SELECT * FROM documents WHERE displayName = :displayName AND fileSizeBytes = :sizeBytes LIMIT 1")
+    suspend fun getByNameAndSize(displayName: String, sizeBytes: Long): DocumentEntity?
+
     @Query("SELECT COUNT(*) FROM documents")
     suspend fun getCount(): Int
 

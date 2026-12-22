@@ -79,13 +79,25 @@ class DocumentRepository(
     suspend fun importFromUri(uri: Uri, folderName: String = "General"): Result<PdfDocumentItem> =
         withContext(Dispatchers.IO) {
             runCatching {
-                val rawName = resolveDisplayName(uri) ?: "Imported_${System.currentTimeMillis()}.pdf"
-                val safeName = FileFormatters.sanitizePdfFileName(rawName, "Imported")
+                val (rawName, reportedSize) = resolveDisplayNameAndSize(uri)
+                val safeName = FileFormatters.sanitizePdfFileName(
+                    rawName ?: "Imported_${System.currentTimeMillis()}.pdf",
+                    "Imported"
+                )
+
+                // Instant 0ms open if this exact PDF (same filename + byte size) is already in the workspace!
+                if (reportedSize > 0L) {
+                    val existing = documentDao.getByNameAndSize(safeName, reportedSize)
+                    if (existing != null && File(existing.localPath).exists()) {
+                        return@runCatching existing.toDomain()
+                    }
+                }
+
                 val targetFile = allocateUniqueFile(safeName)
 
                 context.contentResolver.openInputStream(uri)?.use { input ->
-                    FileOutputStream(targetFile).use { output ->
-                        input.copyTo(output, bufferSize = 32 * 1024)
+                    java.io.BufferedOutputStream(FileOutputStream(targetFile), 128 * 1024).use { output ->
+                        input.copyTo(output, bufferSize = 128 * 1024)
                     }
                 } ?: throw IllegalStateException("Unable to read selected file")
 
@@ -94,7 +106,7 @@ class DocumentRepository(
                     throw IllegalStateException("Selected file is empty")
                 }
 
-                // Single fast native probe instead of double PDFBox parsing
+                // Single fast native probe (keeps PdfRenderer warm for immediate Reader opening!)
                 val probe = pdfEngine.probePdfFast(targetFile).getOrElse { err ->
                     targetFile.delete()
                     throw err
@@ -396,11 +408,8 @@ class DocumentRepository(
         val probe = precomputedProbe ?: pdfEngine.probePdfFast(file).getOrDefault(
             PdfFastProbeResult(pageCount = 0, isPasswordProtected = false)
         )
-        val thumbPath = if (!probe.isPasswordProtected) {
-            pdfEngine.generateThumbnail(file, file.absolutePath)
-        } else {
-            null
-        }
+        // Never block opening/importing a PDF waiting for JPEG thumbnail generation!
+        // Thumbnails are generated lazily in the background on an isolated thumbnailMutex.
         val entity = DocumentEntity(
             displayName = file.name,
             localPath = file.absolutePath,
@@ -412,7 +421,7 @@ class DocumentRepository(
             lastReadPage = 0,
             isFavorite = markFavorite,
             isPasswordProtected = probe.isPasswordProtected,
-            thumbnailPath = thumbPath
+            thumbnailPath = null
         )
         val id = documentDao.insert(entity)
         return entity.copy(id = id).toDomain()
@@ -433,17 +442,26 @@ class DocumentRepository(
         return candidate
     }
 
-    private fun resolveDisplayName(uri: Uri): String? {
+    private fun resolveDisplayNameAndSize(uri: Uri): Pair<String?, Long> {
+        var name: String? = null
+        var size = -1L
         runCatching {
-            context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
-                ?.use { cursor ->
-                    if (cursor.moveToFirst()) {
-                        val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                        if (idx >= 0) return cursor.getString(idx)
-                    }
+            context.contentResolver.query(
+                uri,
+                arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE),
+                null,
+                null,
+                null
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (nameIdx >= 0) name = cursor.getString(nameIdx)
+                    val sizeIdx = cursor.getColumnIndex(OpenableColumns.SIZE)
+                    if (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) size = cursor.getLong(sizeIdx)
                 }
+            }
         }
-        return uri.lastPathSegment?.substringAfterLast('/')
+        return (name ?: uri.lastPathSegment?.substringAfterLast('/')) to size
     }
 }
 
