@@ -1,18 +1,25 @@
 package com.example.presentation.files
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -25,8 +32,10 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.FloatingActionButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -43,18 +52,23 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.core.FileFormatters
 import com.example.core.PdfShareAndPrint
 import com.example.domain.model.LayoutMode
 import com.example.domain.model.PdfDocumentItem
 import com.example.domain.model.SortOption
+import com.example.presentation.components.AcrobatDocumentRow
+import com.example.presentation.components.AcrobatTopBar
 import com.example.presentation.components.DeleteDocumentDialog
 import com.example.presentation.components.DocumentGridCard
-import com.example.presentation.components.DocumentListCard
 import com.example.presentation.components.EmptyDocumentsIllustration
 import com.example.presentation.components.MoveToFolderDialog
 import com.example.presentation.components.RenameDocumentDialog
@@ -66,7 +80,9 @@ import java.io.File
 fun FilesScreen(
     uiState: WorkspaceUiState,
     onOpenDocument: (Long, Int) -> Unit,
+    onOpenSettings: () -> Unit,
     onImportPdf: () -> Unit,
+    onPickPhotosForPdf: () -> Unit,
     onSelectFolderFilter: (String?) -> Unit,
     onToggleLayout: (LayoutMode) -> Unit,
     onToggleFavorite: (PdfDocumentItem) -> Unit,
@@ -86,6 +102,7 @@ fun FilesScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    var searchVisible by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     val selectedFolder = uiState.activeFolderFilter
     var sortOption by remember { mutableStateOf(SortOption.DATE) }
@@ -122,7 +139,6 @@ fun FilesScreen(
             }
     }
 
-    // Automatically prune stale selection IDs if documents are deleted or filtered out
     LaunchedEffect(displayedDocs) {
         if (selectedIds.isNotEmpty()) {
             val validIds = displayedDocs.map { it.id }.toSet()
@@ -136,7 +152,9 @@ fun FilesScreen(
     val isGrid = uiState.preferences.layoutMode == LayoutMode.GRID
 
     Box(
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background),
         contentAlignment = Alignment.TopCenter
     ) {
         Column(
@@ -217,136 +235,209 @@ fun FilesScreen(
                     }
                 }
             } else {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 16.dp, end = 8.dp, top = 14.dp, bottom = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = context.getString(R.string.files_title),
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onBackground
-                    )
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(
-                            onClick = { showNewFolderDialog = true },
-                            modifier = Modifier.testTag("files_new_folder_btn")
-                        ) {
-                            Icon(
-                                KrasIcons.CreateNewFolder,
-                                contentDescription = context.getString(R.string.action_add_folder)
-                            )
-                        }
-                        Box {
-                            IconButton(
-                                onClick = { sortMenuOpen = true },
-                                modifier = Modifier.testTag("files_sort_btn")
-                            ) {
-                                Icon(
-                                    KrasIcons.Sort,
-                                    contentDescription = context.getString(R.string.files_sort_by)
-                                )
-                            }
-                            DropdownMenu(expanded = sortMenuOpen, onDismissRequest = { sortMenuOpen = false }) {
-                                DropdownMenuItem(
-                                    text = { Text(context.getString(R.string.files_sort_name)) },
-                                    onClick = { sortOption = SortOption.NAME; sortMenuOpen = false }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text(context.getString(R.string.files_sort_date)) },
-                                    onClick = { sortOption = SortOption.DATE; sortMenuOpen = false }
-                                )
-                                DropdownMenuItem(
-                                    text = { Text(context.getString(R.string.files_sort_size)) },
-                                    onClick = { sortOption = SortOption.SIZE; sortMenuOpen = false }
-                                )
-                            }
-                        }
-                        IconButton(
-                            onClick = { onToggleLayout(if (isGrid) LayoutMode.LIST else LayoutMode.GRID) },
-                            modifier = Modifier.testTag("files_layout_btn")
-                        ) {
-                            Icon(
-                                imageVector = if (isGrid) KrasIcons.ViewList else KrasIcons.GridView,
-                                contentDescription = context.getString(
-                                    if (isGrid) R.string.action_list_view else R.string.action_grid_view
-                                )
-                            )
-                        }
-                    }
-                }
-            }
-
-            OutlinedTextField(
-                value = searchQuery,
-                onValueChange = { searchQuery = it },
-                placeholder = { Text(context.getString(R.string.home_search_placeholder)) },
-                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-                trailingIcon = {
-                    if (searchQuery.isNotEmpty()) {
-                        IconButton(onClick = { searchQuery = "" }) {
-                            Icon(Icons.Filled.Close, contentDescription = context.getString(R.string.action_clear_search))
-                        }
-                    }
-                },
-                singleLine = true,
-                shape = RoundedCornerShape(14.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = MaterialTheme.colorScheme.surface,
-                    unfocusedContainerColor = MaterialTheme.colorScheme.surface,
-                    unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 6.dp)
-                    .testTag("files_search_input")
-            )
-
-            // Folder filter chips (with delete icon on active custom folders)
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                item(key = "folder_all") {
-                    FilterChip(
-                        selected = selectedFolder == null,
-                        onClick = { onSelectFolderFilter(null) },
-                        label = { Text(context.getString(R.string.files_all_folders)) }
-                    )
-                }
-                items(folderNames, key = { "folder_$it" }) { folder ->
-                    val isSelected = selectedFolder == folder
-                    val canDelete = isSelected && !folder.equals("General", ignoreCase = true)
-                    FilterChip(
-                        selected = isSelected,
-                        onClick = { onSelectFolderFilter(if (isSelected) null else folder) },
-                        label = { Text(folder) },
-                        trailingIcon = if (canDelete) {
-                            {
-                                IconButton(
-                                    onClick = { deleteFolderTarget = folder },
-                                    modifier = Modifier.size(18.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.Close,
-                                        contentDescription = context.getString(R.string.action_delete_folder),
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                }
-                            }
-                        } else null
-                    )
-                }
+                AcrobatTopBar(
+                    onSearchClick = {
+                        searchVisible = !searchVisible
+                        if (!searchVisible) searchQuery = ""
+                    },
+                    onSettingsClick = onOpenSettings
+                )
             }
 
             LazyColumn(
                 modifier = Modifier.weight(1f),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 92.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                contentPadding = PaddingValues(bottom = 96.dp)
             ) {
+                item(key = "files_search_bar") {
+                    AnimatedVisibility(visible = searchVisible && !selectionMode) {
+                        OutlinedTextField(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it },
+                            placeholder = { Text(context.getString(R.string.home_search_placeholder)) },
+                            leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                            trailingIcon = {
+                                IconButton(onClick = {
+                                    if (searchQuery.isNotEmpty()) searchQuery = "" else searchVisible = false
+                                }) {
+                                    Icon(Icons.Filled.Close, contentDescription = context.getString(R.string.action_clear_search))
+                                }
+                            },
+                            singleLine = true,
+                            shape = RoundedCornerShape(14.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedContainerColor = MaterialTheme.colorScheme.surface,
+                                unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                                unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 4.dp)
+                                .testTag("files_search_input")
+                        )
+                    }
+                }
+
+                if (!selectionMode) {
+                    item(key = "files_title_row") {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = context.getString(R.string.nav_files),
+                                style = MaterialTheme.typography.headlineMedium.copy(fontSize = 28.sp),
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onBackground
+                            )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                IconButton(
+                                    onClick = { showNewFolderDialog = true },
+                                    modifier = Modifier.testTag("files_new_folder_btn")
+                                ) {
+                                    Icon(
+                                        KrasIcons.CreateNewFolder,
+                                        contentDescription = context.getString(R.string.action_add_folder),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Box {
+                                    IconButton(
+                                        onClick = { sortMenuOpen = true },
+                                        modifier = Modifier.testTag("files_sort_btn")
+                                    ) {
+                                        Icon(
+                                            KrasIcons.Sort,
+                                            contentDescription = context.getString(R.string.files_sort_by),
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    DropdownMenu(expanded = sortMenuOpen, onDismissRequest = { sortMenuOpen = false }) {
+                                        DropdownMenuItem(
+                                            text = { Text(context.getString(R.string.files_sort_name)) },
+                                            onClick = { sortOption = SortOption.NAME; sortMenuOpen = false }
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text(context.getString(R.string.files_sort_date)) },
+                                            onClick = { sortOption = SortOption.DATE; sortMenuOpen = false }
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text(context.getString(R.string.files_sort_size)) },
+                                            onClick = { sortOption = SortOption.SIZE; sortMenuOpen = false }
+                                        )
+                                    }
+                                }
+                                IconButton(
+                                    onClick = { onToggleLayout(if (isGrid) LayoutMode.LIST else LayoutMode.GRID) },
+                                    modifier = Modifier.testTag("files_layout_btn")
+                                ) {
+                                    Icon(
+                                        imageVector = if (isGrid) KrasIcons.ViewList else KrasIcons.GridView,
+                                        contentDescription = context.getString(
+                                            if (isGrid) R.string.action_list_view else R.string.action_grid_view
+                                        ),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // Acrobat-style sleek source rows (On this device, Photos, Browse more files)
+                    item(key = "files_sources") {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            val storageSummary = "${uiState.storageOverview.documentCount} • ${
+                                FileFormatters.formatFileSize(uiState.storageOverview.totalBytes)
+                            }"
+                            FileSourceRow(
+                                icon = KrasIcons.Smartphone,
+                                title = context.getString(R.string.files_on_this_device),
+                                subtitle = storageSummary,
+                                trailingIcon = KrasIcons.ChevronRight,
+                                onClick = { onSelectFolderFilter(null) }
+                            )
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 16.dp),
+                                thickness = 0.6.dp,
+                                color = MaterialTheme.colorScheme.outlineVariant
+                            )
+                            FileSourceRow(
+                                icon = KrasIcons.PhotoLibrary,
+                                title = context.getString(R.string.files_photos),
+                                subtitle = context.getString(R.string.action_images_to_pdf),
+                                trailingIcon = KrasIcons.ChevronRight,
+                                onClick = onPickPhotosForPdf
+                            )
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 16.dp),
+                                thickness = 0.6.dp,
+                                color = MaterialTheme.colorScheme.outlineVariant
+                            )
+                            FileSourceRow(
+                                icon = KrasIcons.FileOpen,
+                                title = context.getString(R.string.files_browse_more),
+                                subtitle = context.getString(R.string.files_browse_more_sub),
+                                trailingIcon = Icons.Filled.Add,
+                                onClick = onImportPdf
+                            )
+                            HorizontalDivider(
+                                thickness = 0.8.dp,
+                                color = MaterialTheme.colorScheme.outlineVariant
+                            )
+                        }
+                    }
+                }
+
+                // Folder filter chips
+                item(key = "folder_chips") {
+                    Column(modifier = Modifier.padding(top = 14.dp, bottom = 6.dp)) {
+                        Text(
+                            text = context.getString(R.string.files_folders_section),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                        )
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            item(key = "folder_all") {
+                                FilterChip(
+                                    selected = selectedFolder == null,
+                                    onClick = { onSelectFolderFilter(null) },
+                                    label = { Text(context.getString(R.string.files_all_folders)) }
+                                )
+                            }
+                            items(folderNames, key = { "folder_$it" }) { folder ->
+                                val isSelected = selectedFolder == folder
+                                val canDelete = isSelected && !folder.equals("General", ignoreCase = true)
+                                FilterChip(
+                                    selected = isSelected,
+                                    onClick = { onSelectFolderFilter(if (isSelected) null else folder) },
+                                    label = { Text(folder) },
+                                    trailingIcon = if (canDelete) {
+                                        {
+                                            IconButton(
+                                                onClick = { deleteFolderTarget = folder },
+                                                modifier = Modifier.size(18.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Filled.Close,
+                                                    contentDescription = context.getString(R.string.action_delete_folder),
+                                                    modifier = Modifier.size(14.dp)
+                                                )
+                                            }
+                                        }
+                                    } else null
+                                )
+                            }
+                        }
+                    }
+                }
+
                 if (displayedDocs.isEmpty()) {
                     item(key = "empty_files") {
                         EmptyDocumentsIllustration(
@@ -359,7 +450,7 @@ fun FilesScreen(
                 } else if (!isGrid) {
                     items(displayedDocs, key = { "file_list_${it.id}" }) { doc ->
                         val isSelected = doc.id in selectedIds
-                        DocumentListCard(
+                        AcrobatDocumentRow(
                             document = doc,
                             isSelected = isSelected,
                             selectionMode = selectionMode,
@@ -394,7 +485,9 @@ fun FilesScreen(
                     val rows = displayedDocs.chunked(2)
                     items(rows, key = { row -> "file_grid_${row.joinToString("_") { it.id.toString() }}" }) { rowDocs ->
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 6.dp),
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             rowDocs.forEach { doc ->
@@ -431,7 +524,7 @@ fun FilesScreen(
                                     modifier = Modifier.weight(1f)
                                 )
                             }
-                            if (rowDocs.size == 1) androidx.compose.foundation.layout.Spacer(modifier = Modifier.weight(1f))
+                            if (rowDocs.size == 1) Spacer(modifier = Modifier.weight(1f))
                         }
                     }
                 }
@@ -439,17 +532,24 @@ fun FilesScreen(
         }
 
         if (!selectionMode) {
-            ExtendedFloatingActionButton(
+            FloatingActionButton(
                 onClick = onImportPdf,
-                icon = { Icon(Icons.Filled.Add, contentDescription = null) },
-                text = { Text(context.getString(R.string.action_import_pdf)) },
+                shape = CircleShape,
                 containerColor = MaterialTheme.colorScheme.primary,
                 contentColor = MaterialTheme.colorScheme.onPrimary,
+                elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 6.dp),
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .padding(16.dp)
+                    .padding(end = 18.dp, bottom = 18.dp)
+                    .size(58.dp)
                     .testTag("files_import_fab")
-            )
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Add,
+                    contentDescription = context.getString(R.string.action_import_pdf),
+                    modifier = Modifier.size(28.dp)
+                )
+            }
         }
     }
 
@@ -581,6 +681,57 @@ fun FilesScreen(
                 onMoveDocument(target.id, folder)
                 moveTarget = null
             }
+        )
+    }
+}
+
+@Composable
+private fun FileSourceRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String? = null,
+    trailingIcon: ImageVector,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 18.dp, vertical = 15.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onBackground,
+            modifier = Modifier.size(23.dp)
+        )
+        Spacer(modifier = Modifier.width(16.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onBackground,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        Icon(
+            imageVector = trailingIcon,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(20.dp)
         )
     }
 }

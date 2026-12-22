@@ -208,6 +208,89 @@ class KrasPdfCoreTest {
         assertTrue(stampedText.contains("1 / 2"))
         assertTrue(stampedText.contains("2 / 2"))
 
+        // Apply interactive annotations (Highlight, Draw, Latin + Arabic TextStamp, StickyComment, SignatureStamp)
+        val annotated = File(tmpDir, "annotated.pdf")
+        val annotations = listOf(
+            com.example.domain.model.PageAnnotation.Stroke(
+                id = 1L,
+                pageIndex = 0,
+                points = listOf(
+                    com.example.domain.model.NormalizedPoint(0.1f, 0.2f),
+                    com.example.domain.model.NormalizedPoint(0.6f, 0.2f)
+                ),
+                colorArgb = 0xFFFFEB3B.toInt(),
+                widthRatio = 0.03f,
+                isHighlighter = true
+            ),
+            com.example.domain.model.PageAnnotation.Stroke(
+                id = 2L,
+                pageIndex = 0,
+                points = listOf(
+                    com.example.domain.model.NormalizedPoint(0.15f, 0.35f),
+                    com.example.domain.model.NormalizedPoint(0.45f, 0.45f)
+                ),
+                colorArgb = 0xFFE53935.toInt(),
+                widthRatio = 0.006f,
+                isHighlighter = false
+            ),
+            com.example.domain.model.PageAnnotation.TextStamp(
+                id = 3L,
+                pageIndex = 0,
+                x = 0.2f,
+                y = 0.5f,
+                text = "APPROVED_STAMP",
+                colorArgb = 0xFF1473E6.toInt()
+            ),
+            com.example.domain.model.PageAnnotation.TextStamp(
+                id = 4L,
+                pageIndex = 0,
+                x = 0.2f,
+                y = 0.6f,
+                text = "موافق عليه",
+                colorArgb = 0xFF1473E6.toInt()
+            ),
+            com.example.domain.model.PageAnnotation.StickyComment(
+                id = 5L,
+                pageIndex = 0,
+                x = 0.7f,
+                y = 0.3f,
+                text = "Reviewed & Approved",
+                colorArgb = 0xFFF59E0B.toInt()
+            ),
+            com.example.domain.model.PageAnnotation.SignatureStamp(
+                id = 6L,
+                pageIndex = 1,
+                x = 0.5f,
+                y = 0.8f,
+                widthRatio = 0.3f,
+                strokes = listOf(
+                    listOf(
+                        com.example.domain.model.NormalizedPoint(0.1f, 0.7f),
+                        com.example.domain.model.NormalizedPoint(0.5f, 0.3f),
+                        com.example.domain.model.NormalizedPoint(0.9f, 0.6f)
+                    )
+                ),
+                colorArgb = 0xFF0D2340.toInt()
+            )
+        )
+        assertTrue(
+            engine.applyAnnotationsToPdf(merged, annotated, annotations).isSuccess
+        )
+        val annotatedInspect = engine.inspectPdf(annotated) as PdfInspectionResult.Success
+        assertEquals(2, annotatedInspect.pageCount)
+        val annotatedText = engine.extractPageText(annotated, 0).getOrThrow()
+        assertTrue(annotatedText.contains("APPROVED_STAMP"))
+        PDDocument.load(annotated).use { pd ->
+            val page0Annots = pd.getPage(0).annotations
+            assertTrue(page0Annots.any { it.contents == "Reviewed & Approved" })
+        }
+
+        // Verify relative date formatter ("Just now" vs formatted date)
+        val now = 1_700_000_000_000L
+        assertEquals("Just now", FileFormatters.formatRelativeDate(now - 30_000L, "Just now", Locale.US, now))
+        val older = FileFormatters.formatRelativeDate(now - 2L * 3600_000L, "Just now", Locale.US, now)
+        assertTrue(older.isNotBlank() && older != "Just now")
+
         tmpDir.deleteRecursively()
     }
 }

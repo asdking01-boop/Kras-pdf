@@ -52,7 +52,7 @@ enum class CompressionLevel(val jpegQuality: Float, val maxImageDimension: Int) 
 }
 
 data class UserPreferences(
-    val theme: ThemePreference = ThemePreference.SYSTEM,
+    val theme: ThemePreference = ThemePreference.DARK,
     val language: LanguagePreference = LanguagePreference.SYSTEM,
     val defaultViewMode: ReaderViewMode = ReaderViewMode.CONTINUOUS,
     val defaultZoom: ZoomPreference = ZoomPreference.FIT_WIDTH,
@@ -60,6 +60,64 @@ data class UserPreferences(
     val keepScreenOn: Boolean = false,
     val readingFilter: ReadingColorFilter = ReadingColorFilter.NORMAL
 )
+
+enum class ReaderToolMode {
+    NONE,
+    EDIT_TEXT,
+    COMMENT,
+    HIGHLIGHT,
+    DRAW,
+    FILL_SIGN
+}
+
+data class NormalizedPoint(
+    val x: Float,
+    val y: Float
+)
+
+sealed class PageAnnotation {
+    abstract val id: Long
+    abstract val pageIndex: Int
+    abstract val colorArgb: Int
+
+    data class Stroke(
+        override val id: Long,
+        override val pageIndex: Int,
+        val points: List<NormalizedPoint>,
+        override val colorArgb: Int,
+        val widthRatio: Float,
+        val isHighlighter: Boolean
+    ) : PageAnnotation()
+
+    data class TextStamp(
+        override val id: Long,
+        override val pageIndex: Int,
+        val x: Float,
+        val y: Float,
+        val text: String,
+        override val colorArgb: Int,
+        val fontSizePts: Float = 14f
+    ) : PageAnnotation()
+
+    data class StickyComment(
+        override val id: Long,
+        override val pageIndex: Int,
+        val x: Float,
+        val y: Float,
+        val text: String,
+        override val colorArgb: Int
+    ) : PageAnnotation()
+
+    data class SignatureStamp(
+        override val id: Long,
+        override val pageIndex: Int,
+        val x: Float,
+        val y: Float,
+        val widthRatio: Float,
+        val strokes: List<List<NormalizedPoint>>,
+        override val colorArgb: Int
+    ) : PageAnnotation()
+}
 
 data class PdfDocumentItem(
     val id: Long = 0L,

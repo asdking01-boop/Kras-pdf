@@ -26,6 +26,21 @@ object FileFormatters {
         return formatter.format(Date(timestampMillis))
     }
 
+    fun formatRelativeDate(
+        timestampMillis: Long,
+        justNowLabel: String,
+        locale: Locale = Locale.getDefault(),
+        nowMillis: Long = System.currentTimeMillis()
+    ): String {
+        if (timestampMillis <= 0L) return ""
+        val diff = nowMillis - timestampMillis
+        return if (diff in 0L..(5L * 60L * 1000L)) {
+            justNowLabel
+        } else {
+            formatDate(timestampMillis, locale)
+        }
+    }
+
     fun sanitizePdfFileName(rawName: String, fallback: String = "Document"): String {
         val cleaned = rawName.trim()
             .replace(Regex("[\\\\/:*?\"<>|]"), "_")

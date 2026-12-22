@@ -238,4 +238,66 @@
     <string name="msg_images_exported">Exported %1$d page image(s)</string>
     <string name="msg_copied_clipboard">Copied text to clipboard</string>
     <string name="msg_bookmark_saved">Bookmark saved for page %1$d</string>
+
+    <!-- Studio UI & Annotation Strings -->
+    <string name="nav_create">Create</string>
+    <string name="nav_spaces">PDF Spaces</string>
+    <string name="home_welcome">Welcome</string>
+    <string name="home_what_to_do">What would you like to do?</string>
+    <string name="home_tab_recent">Recent</string>
+    <string name="home_tab_starred">Starred</string>
+    <string name="home_tab_on_device">On device</string>
+    <string name="home_just_now">Just now</string>
+    <string name="banner_read_aloud_title">Read aloud for documents</string>
+    <string name="banner_read_aloud_desc">Listen to documents on the go. Select a file to get started.</string>
+    <string name="banner_compress_title">Compress &amp; protect locally</string>
+    <string name="banner_compress_desc">Shrink heavy PDFs or encrypt with 128-bit password right on your device.</string>
+    <string name="files_on_this_device">On this device</string>
+    <string name="files_photos">Photos</string>
+    <string name="files_browse_more">Browse more files</string>
+    <string name="files_browse_more_sub">Downloads, Google Drive, OneDrive &amp; Storage</string>
+    <string name="files_folders_section">Folders</string>
+    <string name="quick_add_title">Create or Import</string>
+
+    <!-- Reader Toolbar & Annotations -->
+    <string name="reader_tool_edit">Edit PDF</string>
+    <string name="reader_tool_comment">Comment</string>
+    <string name="reader_tool_highlight">Highlight</string>
+    <string name="reader_tool_draw">Draw</string>
+    <string name="reader_tool_fill_sign">Fill &amp; Sign</string>
+    <string name="reader_tool_more">More tools</string>
+    <string name="reader_read_aloud">Read aloud</string>
+    <string name="reader_read_aloud_stop">Stop reading</string>
+    <string name="reader_reflow_mode">Text Reflow</string>
+    <string name="reader_pdf_view">Original PDF</string>
+    <string name="reader_annot_tap_text">Tap anywhere on a page to place text</string>
+    <string name="reader_annot_tap_comment">Tap anywhere on a page to pin a comment</string>
+    <string name="reader_annot_drag_highlight">Drag over a page to highlight</string>
+    <string name="reader_annot_drag_draw">Draw freely on any page</string>
+    <string name="reader_annot_tap_sign">Tap anywhere on a page to place your signature</string>
+    <string name="reader_annot_add_text_title">Add Text to Page</string>
+    <string name="reader_annot_text_hint">Type text (Arabic or English)</string>
+    <string name="reader_annot_add_comment_title">Add Comment Note</string>
+    <string name="reader_annot_comment_hint">Write your comment…</string>
+    <string name="reader_signature_title">Create Signature</string>
+    <string name="reader_signature_hint">Sign inside the box below</string>
+    <string name="reader_signature_clear">Clear</string>
+    <string name="reader_signature_use">Use Signature</string>
+    <string name="reader_signature_change">Change Signature</string>
+    <string name="reader_annot_undo">Undo</string>
+    <string name="reader_annot_save">Save PDF</string>
+    <string name="reader_annot_saved">Changes saved to PDF</string>
+    <string name="reader_more_tools_title">More tools</string>
+    <string name="reader_tool_export">Export PDF</string>
+    <string name="reader_tool_combine">Combine files</string>
+    <string name="reader_tool_compress">Compress PDF</string>
+    <string name="reader_tool_password">Set password</string>
+    <string name="reader_tool_organize">Organize pages</string>
+    <string name="reader_tool_rotate_pages">Rotate pages</string>
+    <string name="reader_tool_recognize_text">Extract text</string>
+    <string name="reader_tool_watermark">Watermark</string>
+    <string name="reader_tool_add_text">Text</string>
+    <string name="reader_tool_to_images">PDF to Images</string>
+    <string name="reader_tool_night">Reading Mode</string>
+    <string name="reader_pick_doc_for_action">Choose a PDF to open</string>
 </resources>

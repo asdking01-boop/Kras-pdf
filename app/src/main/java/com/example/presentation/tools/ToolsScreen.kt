@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -54,6 +55,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -61,13 +63,34 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.core.FileFormatters
 import com.example.domain.model.CompressionLevel
 import com.example.domain.model.PageSizePreset
 import com.example.domain.model.PdfDocumentItem
+import com.example.presentation.components.AcrobatTopBar
+import com.example.presentation.components.ColoredToolTile
 import com.example.presentation.workspace.WorkspaceUiState
 import com.example.ui.icons.KrasIcons
+import com.example.ui.theme.TileAmberBg
+import com.example.ui.theme.TileAmberFg
+import com.example.ui.theme.TileCrimsonBg
+import com.example.ui.theme.TileCrimsonFg
+import com.example.ui.theme.TileEmeraldBg
+import com.example.ui.theme.TileEmeraldFg
+import com.example.ui.theme.TileIndigoBg
+import com.example.ui.theme.TileIndigoFg
+import com.example.ui.theme.TileNavyBg
+import com.example.ui.theme.TileNavyFg
+import com.example.ui.theme.TileOliveBg
+import com.example.ui.theme.TileOliveFg
+import com.example.ui.theme.TilePlumBg
+import com.example.ui.theme.TilePlumFg
+import com.example.ui.theme.TileSlateBlueBg
+import com.example.ui.theme.TileSlateBlueFg
+import com.example.ui.theme.TileTealBg
+import com.example.ui.theme.TileTealFg
 import kotlin.math.roundToInt
 
 enum class ActiveToolDialog {
@@ -86,11 +109,22 @@ enum class ActiveToolDialog {
     PDF_TO_IMAGES
 }
 
+private data class StudioToolSpec(
+    val icon: ImageVector,
+    val labelRes: Int,
+    val bgColor: Color,
+    val fgColor: Color,
+    val testTag: String,
+    val onClick: () -> Unit
+)
+
 @Composable
 fun ToolsScreen(
     uiState: WorkspaceUiState,
     initialDialog: ActiveToolDialog = ActiveToolDialog.NONE,
+    preselectedDocumentId: Long? = null,
     onConsumeInitialDialog: () -> Unit = {},
+    onOpenSettings: () -> Unit = {},
     onPickImagesForPdf: () -> Unit,
     onCreateTextOrBlankPdf: (String, String, PageSizePreset, Boolean) -> Unit,
     onMergePdfs: (List<PdfDocumentItem>, String) -> Unit,
@@ -115,22 +149,79 @@ fun ToolsScreen(
     }
     var extractedTextDialogContent by remember { mutableStateOf<Pair<String, String>?>(null) }
 
+    val createTools = listOf(
+        StudioToolSpec(KrasIcons.NoteAdd, R.string.action_create_pdf, TileTealBg, TileTealFg, "tool_create_text_card") {
+            activeDialog = ActiveToolDialog.CREATE_TEXT
+        },
+        StudioToolSpec(KrasIcons.Image, R.string.action_images_to_pdf, TileEmeraldBg, TileEmeraldFg, "tool_images_pdf_card") {
+            onPickImagesForPdf()
+        },
+        StudioToolSpec(KrasIcons.PhotoLibrary, R.string.reader_tool_to_images, TileNavyBg, TileNavyFg, "tool_pdf_to_images_card") {
+            activeDialog = ActiveToolDialog.PDF_TO_IMAGES
+        },
+        StudioToolSpec(KrasIcons.TextSnippet, R.string.reader_tool_recognize_text, TileOliveBg, TileOliveFg, "tool_pdf_to_text_card") {
+            activeDialog = ActiveToolDialog.EXTRACT_TEXT
+        }
+    )
+
+    val organizeTools = listOf(
+        StudioToolSpec(KrasIcons.MergeType, R.string.reader_tool_combine, TileIndigoBg, TileIndigoFg, "tool_merge_card") {
+            activeDialog = ActiveToolDialog.MERGE
+        },
+        StudioToolSpec(KrasIcons.CallSplit, R.string.tool_split_title, TilePlumBg, TilePlumFg, "tool_split_card") {
+            activeDialog = ActiveToolDialog.SPLIT
+        },
+        StudioToolSpec(KrasIcons.SwapVert, R.string.reader_tool_organize, TileEmeraldBg, TileEmeraldFg, "tool_reorder_card") {
+            activeDialog = ActiveToolDialog.REORDER
+        },
+        StudioToolSpec(KrasIcons.RotateRight, R.string.reader_tool_rotate_pages, TileTealBg, TileTealFg, "tool_rotate_card") {
+            activeDialog = ActiveToolDialog.ROTATE
+        },
+        StudioToolSpec(KrasIcons.DeleteSweep, R.string.tool_delete_pages_title, TileCrimsonBg, TileCrimsonFg, "tool_delete_pages_card") {
+            activeDialog = ActiveToolDialog.DELETE_PAGES
+        },
+        StudioToolSpec(KrasIcons.Watermark, R.string.reader_tool_watermark, TileAmberBg, TileAmberFg, "tool_watermark_card") {
+            activeDialog = ActiveToolDialog.WATERMARK
+        }
+    )
+
+    val securityTools = listOf(
+        StudioToolSpec(KrasIcons.Compress, R.string.reader_tool_compress, TileCrimsonBg, TileCrimsonFg, "tool_compress_card") {
+            activeDialog = ActiveToolDialog.COMPRESS
+        },
+        StudioToolSpec(Icons.Filled.Lock, R.string.reader_tool_password, TileSlateBlueBg, TileSlateBlueFg, "tool_protect_card") {
+            activeDialog = ActiveToolDialog.PROTECT
+        },
+        StudioToolSpec(KrasIcons.LockOpen, R.string.tool_unlock_title, TileNavyBg, TileNavyFg, "tool_unlock_card") {
+            activeDialog = ActiveToolDialog.UNLOCK
+        }
+    )
+
     Box(
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background),
         contentAlignment = Alignment.TopCenter
     ) {
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
                 .widthIn(max = 840.dp),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            contentPadding = PaddingValues(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
+            item(key = "tools_top_bar") {
+                AcrobatTopBar(onSearchClick = null, onSettingsClick = onOpenSettings)
+            }
+
             item(key = "tools_header") {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
                     Text(
-                        text = context.getString(R.string.tools_title),
-                        style = MaterialTheme.typography.headlineSmall,
+                        text = context.getString(R.string.nav_create),
+                        style = MaterialTheme.typography.headlineMedium.copy(fontSize = 28.sp),
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onBackground
                     )
@@ -142,145 +233,24 @@ fun ToolsScreen(
                 }
             }
 
-            item(key = "section_create") {
-                SectionLabel(context.getString(R.string.tools_section_create))
-            }
-
-            item(key = "tool_create_text") {
-                ToolActionCard(
-                    icon = KrasIcons.NoteAdd,
-                    title = context.getString(R.string.tool_create_text_title),
-                    description = context.getString(R.string.tool_create_text_desc),
-                    onClick = { activeDialog = ActiveToolDialog.CREATE_TEXT },
-                    modifier = Modifier.testTag("tool_create_text_card")
+            item(key = "grid_create") {
+                StudioToolsGridSection(
+                    title = context.getString(R.string.tools_section_create),
+                    tools = createTools
                 )
             }
 
-            item(key = "tool_images_pdf") {
-                ToolActionCard(
-                    icon = KrasIcons.Image,
-                    title = context.getString(R.string.tool_images_pdf_title),
-                    description = context.getString(R.string.tool_images_pdf_desc),
-                    onClick = onPickImagesForPdf,
-                    modifier = Modifier.testTag("tool_images_pdf_card")
+            item(key = "grid_organize") {
+                StudioToolsGridSection(
+                    title = context.getString(R.string.tools_section_organize),
+                    tools = organizeTools
                 )
             }
 
-            item(key = "tool_pdf_to_images") {
-                ToolActionCard(
-                    icon = KrasIcons.PhotoLibrary,
-                    title = context.getString(R.string.tool_pdf_to_images_title),
-                    description = context.getString(R.string.tool_pdf_to_images_desc),
-                    onClick = { activeDialog = ActiveToolDialog.PDF_TO_IMAGES },
-                    modifier = Modifier.testTag("tool_pdf_to_images_card")
-                )
-            }
-
-            item(key = "tool_pdf_to_text") {
-                ToolActionCard(
-                    icon = KrasIcons.TextSnippet,
-                    title = context.getString(R.string.tool_pdf_to_text_title),
-                    description = context.getString(R.string.tool_pdf_to_text_desc),
-                    onClick = { activeDialog = ActiveToolDialog.EXTRACT_TEXT },
-                    modifier = Modifier.testTag("tool_pdf_to_text_card")
-                )
-            }
-
-            item(key = "section_organize") {
-                SectionLabel(context.getString(R.string.tools_section_organize))
-            }
-
-            item(key = "tool_merge") {
-                ToolActionCard(
-                    icon = KrasIcons.MergeType,
-                    title = context.getString(R.string.tool_merge_title),
-                    description = context.getString(R.string.tool_merge_desc),
-                    onClick = { activeDialog = ActiveToolDialog.MERGE },
-                    modifier = Modifier.testTag("tool_merge_card")
-                )
-            }
-
-            item(key = "tool_split") {
-                ToolActionCard(
-                    icon = KrasIcons.CallSplit,
-                    title = context.getString(R.string.tool_split_title),
-                    description = context.getString(R.string.tool_split_desc),
-                    onClick = { activeDialog = ActiveToolDialog.SPLIT },
-                    modifier = Modifier.testTag("tool_split_card")
-                )
-            }
-
-            item(key = "tool_reorder") {
-                ToolActionCard(
-                    icon = KrasIcons.SwapVert,
-                    title = context.getString(R.string.tool_reorder_title),
-                    description = context.getString(R.string.tool_reorder_desc),
-                    onClick = { activeDialog = ActiveToolDialog.REORDER },
-                    modifier = Modifier.testTag("tool_reorder_card")
-                )
-            }
-
-            item(key = "tool_rotate") {
-                ToolActionCard(
-                    icon = KrasIcons.RotateRight,
-                    title = context.getString(R.string.tool_rotate_title),
-                    description = context.getString(R.string.tool_rotate_desc),
-                    onClick = { activeDialog = ActiveToolDialog.ROTATE },
-                    modifier = Modifier.testTag("tool_rotate_card")
-                )
-            }
-
-            item(key = "tool_delete_pages") {
-                ToolActionCard(
-                    icon = KrasIcons.DeleteSweep,
-                    title = context.getString(R.string.tool_delete_pages_title),
-                    description = context.getString(R.string.tool_delete_pages_desc),
-                    onClick = { activeDialog = ActiveToolDialog.DELETE_PAGES },
-                    modifier = Modifier.testTag("tool_delete_pages_card")
-                )
-            }
-
-            item(key = "tool_watermark") {
-                ToolActionCard(
-                    icon = KrasIcons.Watermark,
-                    title = context.getString(R.string.tool_watermark_title),
-                    description = context.getString(R.string.tool_watermark_desc),
-                    onClick = { activeDialog = ActiveToolDialog.WATERMARK },
-                    modifier = Modifier.testTag("tool_watermark_card")
-                )
-            }
-
-            item(key = "section_security") {
-                SectionLabel(context.getString(R.string.tools_section_security))
-            }
-
-            item(key = "tool_compress") {
-                ToolActionCard(
-                    icon = KrasIcons.Compress,
-                    title = context.getString(R.string.tool_compress_title),
-                    description = context.getString(R.string.tool_compress_desc),
-                    onClick = { activeDialog = ActiveToolDialog.COMPRESS },
-                    modifier = Modifier.testTag("tool_compress_card")
-                )
-            }
-
-            item(key = "tool_protect") {
-                ToolActionCard(
-                    icon = Icons.Filled.Lock,
-                    title = context.getString(R.string.tool_protect_title),
-                    description = context.getString(R.string.tool_protect_desc),
-                    onClick = { activeDialog = ActiveToolDialog.PROTECT },
-                    modifier = Modifier.testTag("tool_protect_card")
-                )
-            }
-
-            item(key = "tool_unlock") {
-                ToolActionCard(
-                    icon = KrasIcons.LockOpen,
-                    title = context.getString(R.string.tool_unlock_title),
-                    description = context.getString(R.string.tool_unlock_desc),
-                    onClick = { activeDialog = ActiveToolDialog.UNLOCK },
-                    modifier = Modifier.testTag("tool_unlock_card")
+            item(key = "grid_security") {
+                StudioToolsGridSection(
+                    title = context.getString(R.string.tools_section_security),
+                    tools = securityTools
                 )
             }
 
@@ -288,10 +258,10 @@ fun ToolsScreen(
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 8.dp),
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
                     shape = MaterialTheme.shapes.large,
                     colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+                        containerColor = MaterialTheme.colorScheme.surfaceContainer
                     ),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                 ) {
@@ -321,15 +291,13 @@ fun ToolsScreen(
                     }
                 }
             }
-
-            item(key = "tools_bottom_spacer") {
-                Spacer(modifier = Modifier.height(16.dp))
-            }
         }
     }
 
-    val unencryptedDocs = remember(uiState.documents) {
-        uiState.documents.filter { !it.isPasswordProtected }
+    val unencryptedDocs = remember(uiState.documents, preselectedDocumentId) {
+        val base = uiState.documents.filter { !it.isPasswordProtected }
+        if (preselectedDocumentId == null) base
+        else base.sortedByDescending { it.id == preselectedDocumentId }
     }
 
     when (activeDialog) {
@@ -518,13 +486,47 @@ fun ToolsScreen(
 }
 
 @Composable
-private fun SectionLabel(text: String) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(top = 8.dp)
-    )
+private fun StudioToolsGridSection(
+    title: String,
+    tools: List<StudioToolSpec>
+) {
+    val context = LocalContext.current
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 4.dp)
+        )
+        tools.chunked(4).forEach { rowTools ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                rowTools.forEach { spec ->
+                    ColoredToolTile(
+                        icon = spec.icon,
+                        label = context.getString(spec.labelRes),
+                        bgColor = spec.bgColor,
+                        fgColor = spec.fgColor,
+                        onClick = spec.onClick,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag(spec.testTag)
+                    )
+                }
+                repeat(4 - rowTools.size) {
+                    Spacer(modifier = Modifier.weight(1f))
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -549,61 +551,6 @@ private fun localizedDocLabel(doc: PdfDocumentItem): String {
         FileFormatters.formatFileSize(doc.fileSizeBytes)
     }
     return "${doc.displayName} ($pages)"
-}
-
-@Composable
-private fun ToolActionCard(
-    icon: ImageVector,
-    title: String,
-    description: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Card(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(MaterialTheme.shapes.medium)
-            .clickable(onClick = onClick),
-        shape = MaterialTheme.shapes.medium,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.primaryContainer,
-                modifier = Modifier.size(46.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = title,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(24.dp)
-                    )
-                }
-            }
-            Spacer(modifier = Modifier.width(14.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = description,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-    }
 }
 
 @Composable

@@ -12,6 +12,7 @@ class KrasPdfAppContainer(context: Context) {
     val database: KrasPdfDatabase by lazy { KrasPdfDatabase.create(appContext) }
     val preferencesRepository: UserPreferencesRepository by lazy { UserPreferencesRepository(appContext) }
     val pdfEngine: PdfEngine by lazy { PdfEngine(appContext) }
+    val readAloudController: PdfReadAloudController by lazy { PdfReadAloudController(appContext) }
     val documentRepository: DocumentRepository by lazy {
         DocumentRepository(
             context = appContext,
