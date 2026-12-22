@@ -28,10 +28,10 @@ import com.example.domain.model.ThemePreference
 import java.util.Locale
 
 private val KrasLightColorScheme = lightColorScheme(
-    primary = KrasRedPrimaryLight,
-    onPrimary = KrasRedOnPrimaryLight,
-    primaryContainer = KrasRedContainerLight,
-    onPrimaryContainer = KrasRedOnContainerLight,
+    primary = KrasBluePrimaryLight,
+    onPrimary = KrasBlueOnPrimaryLight,
+    primaryContainer = KrasBlueContainerLight,
+    onPrimaryContainer = KrasBlueOnContainerLight,
     secondary = KrasSlateLight,
     onSecondary = Color.White,
     secondaryContainer = KrasSlateContainerLight,
@@ -54,15 +54,15 @@ private val KrasLightColorScheme = lightColorScheme(
 )
 
 private val KrasDarkColorScheme = darkColorScheme(
-    primary = KrasRedPrimaryDark,
-    onPrimary = KrasRedOnPrimaryDark,
-    primaryContainer = KrasRedContainerDark,
-    onPrimaryContainer = KrasRedOnContainerDark,
+    primary = KrasBluePrimaryDark,
+    onPrimary = KrasBlueOnPrimaryDark,
+    primaryContainer = KrasBlueContainerDark,
+    onPrimaryContainer = KrasBlueOnContainerDark,
     secondary = KrasSlateDark,
     onSecondary = Color(0xFF151920),
     secondaryContainer = KrasSlateContainerDark,
     onSecondaryContainer = KrasSlateDark,
-    tertiary = Color(0xFF4DB6AC),
+    tertiary = Color(0xFF2DD4BF),
     onTertiary = Color(0xFF062523),
     tertiaryContainer = KrasTealContainerDark,
     onTertiaryContainer = Color(0xFFB2DFDB),
@@ -89,7 +89,7 @@ val KrasShapes = Shapes(
 
 @Composable
 fun KrasPdfTheme(
-    themePreference: ThemePreference = ThemePreference.SYSTEM,
+    themePreference: ThemePreference = ThemePreference.DARK,
     languagePreference: LanguagePreference = LanguagePreference.SYSTEM,
     content: @Composable () -> Unit
 ) {

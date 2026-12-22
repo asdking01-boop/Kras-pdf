@@ -37,7 +37,7 @@ class UserPreferencesRepository(private val context: Context) {
     val preferencesFlow: Flow<UserPreferences> = context.krasPreferencesDataStore.data.map { prefs ->
         UserPreferences(
             theme = prefs[Keys.THEME]?.let { runCatching { ThemePreference.valueOf(it) }.getOrNull() }
-                ?: ThemePreference.SYSTEM,
+                ?: ThemePreference.DARK,
             language = prefs[Keys.LANGUAGE]?.let { runCatching { LanguagePreference.valueOf(it) }.getOrNull() }
                 ?: LanguagePreference.SYSTEM,
             defaultViewMode = prefs[Keys.DEFAULT_VIEW_MODE]?.let { runCatching { ReaderViewMode.valueOf(it) }.getOrNull() }

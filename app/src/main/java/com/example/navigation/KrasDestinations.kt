@@ -2,29 +2,32 @@ package com.example.navigation
 
 import androidx.annotation.StringRes
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.example.R
 import com.example.ui.icons.KrasIcons
 
 object KrasRoutes {
     const val HOME = "home"
-    const val FILES = "files"
     const val TOOLS = "tools"
-    const val FAVORITES = "favorites"
+    const val SPACES = "spaces"
+    const val FILES = "files"
     const val SETTINGS = "settings"
-    const val READER = "reader/{documentId}?page={page}"
+    const val READER = "reader/{documentId}?page={page}&tool={tool}&readAloud={readAloud}"
 
-    fun readerRoute(documentId: Long, page: Int = -1): String =
-        "reader/$documentId?page=$page"
+    fun readerRoute(
+        documentId: Long,
+        page: Int = -1,
+        tool: String = "NONE",
+        readAloud: Boolean = false
+    ): String = "reader/$documentId?page=$page&tool=$tool&readAloud=$readAloud"
 }
 
+/**
+ * Clean 4-tab Acrobat-style bottom navigation (Home, Create/Tools, Spaces, Files).
+ * Settings is accessed directly via the top-right profile/settings button on all main screens.
+ */
 enum class TopLevelDestination(
     val route: String,
     @StringRes val labelRes: Int,
@@ -39,32 +42,25 @@ enum class TopLevelDestination(
         unselectedIcon = Icons.Outlined.Home,
         testTag = "nav_home"
     ),
+    TOOLS(
+        route = KrasRoutes.TOOLS,
+        labelRes = R.string.nav_create,
+        selectedIcon = KrasIcons.NoteAdd,
+        unselectedIcon = KrasIcons.NoteAdd,
+        testTag = "nav_tools"
+    ),
+    SPACES(
+        route = KrasRoutes.SPACES,
+        labelRes = R.string.nav_spaces,
+        selectedIcon = KrasIcons.Spaces,
+        unselectedIcon = KrasIcons.Spaces,
+        testTag = "nav_favorites"
+    ),
     FILES(
         route = KrasRoutes.FILES,
         labelRes = R.string.nav_files,
-        selectedIcon = KrasIcons.FolderFilled,
-        unselectedIcon = KrasIcons.FolderOutlined,
+        selectedIcon = KrasIcons.DescriptionFilled,
+        unselectedIcon = KrasIcons.DescriptionOutlined,
         testTag = "nav_files"
-    ),
-    TOOLS(
-        route = KrasRoutes.TOOLS,
-        labelRes = R.string.nav_tools,
-        selectedIcon = Icons.Filled.Build,
-        unselectedIcon = Icons.Outlined.Build,
-        testTag = "nav_tools"
-    ),
-    FAVORITES(
-        route = KrasRoutes.FAVORITES,
-        labelRes = R.string.nav_favorites,
-        selectedIcon = Icons.Filled.Star,
-        unselectedIcon = KrasIcons.StarBorder,
-        testTag = "nav_favorites"
-    ),
-    SETTINGS(
-        route = KrasRoutes.SETTINGS,
-        labelRes = R.string.nav_settings,
-        selectedIcon = Icons.Filled.Settings,
-        unselectedIcon = Icons.Outlined.Settings,
-        testTag = "nav_settings"
     )
 }

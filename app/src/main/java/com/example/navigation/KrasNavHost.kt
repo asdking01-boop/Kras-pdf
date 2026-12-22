@@ -9,17 +9,20 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
@@ -35,10 +38,12 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -52,6 +57,7 @@ import com.example.R
 import com.example.core.KrasPdfAppContainer
 import com.example.core.PdfShareAndPrint
 import com.example.domain.model.PdfDocumentItem
+import com.example.domain.model.ReaderToolMode
 import com.example.presentation.favorites.FavoritesScreen
 import com.example.presentation.files.FilesScreen
 import com.example.presentation.home.HomeScreen
@@ -76,6 +82,7 @@ fun KrasPdfAppRoot(
     val uiState by workspaceViewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     var pendingToolDialog by remember { mutableStateOf(ActiveToolDialog.NONE) }
+    var pendingToolDocId by remember { mutableStateOf<Long?>(null) }
     var pendingExportDocument by remember { mutableStateOf<PdfDocumentItem?>(null) }
 
     // Android Storage Access Framework PDF importer (zero broad storage permissions)
@@ -162,42 +169,85 @@ fun KrasPdfAppRoot(
         }
     }
 
-    fun openReader(docId: Long, page: Int = -1) {
-        navController.navigate(KrasRoutes.readerRoute(docId, page))
+    fun openReader(
+        docId: Long,
+        page: Int = -1,
+        tool: ReaderToolMode = ReaderToolMode.NONE,
+        readAloud: Boolean = false
+    ) {
+        navController.navigate(
+            KrasRoutes.readerRoute(
+                documentId = docId,
+                page = page,
+                tool = tool.name,
+                readAloud = readAloud
+            )
+        )
+    }
+
+    fun openSettings() {
+        navController.navigate(KrasRoutes.SETTINGS) {
+            launchSingleTop = true
+        }
+    }
+
+    fun launchPhotoPicker() {
+        pickImagesLauncher.launch(
+            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+        )
     }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val useNavRail = maxWidth >= 600.dp
 
         Scaffold(
-            contentWindowInsets = if (showTopLevelNav) WindowInsets.safeDrawing else WindowInsets(0, 0, 0, 0),
+            contentWindowInsets = if (showTopLevelNav || currentRoute == KrasRoutes.SETTINGS) {
+                WindowInsets.safeDrawing
+            } else {
+                WindowInsets(0, 0, 0, 0)
+            },
+            containerColor = MaterialTheme.colorScheme.background,
             snackbarHost = { SnackbarHost(snackbarHostState) },
             bottomBar = {
                 if (showTopLevelNav && !useNavRail) {
-                    NavigationBar(
-                        containerColor = MaterialTheme.colorScheme.surface,
-                        tonalElevation = 2.dp
-                    ) {
-                        TopLevelDestination.entries.forEach { dest ->
-                            val selected = currentRoute == dest.route
-                            NavigationBarItem(
-                                selected = selected,
-                                onClick = { navigateTopLevel(dest.route) },
-                                icon = {
-                                    Icon(
-                                        imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-                                        contentDescription = context.getString(dest.labelRes)
-                                    )
-                                },
-                                label = {
-                                    Text(
-                                        text = context.getString(dest.labelRes),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                },
-                                modifier = Modifier.testTag(dest.testTag)
-                            )
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        HorizontalDivider(
+                            thickness = 0.6.dp,
+                            color = MaterialTheme.colorScheme.outlineVariant
+                        )
+                        NavigationBar(
+                            containerColor = MaterialTheme.colorScheme.surface,
+                            tonalElevation = 0.dp
+                        ) {
+                            TopLevelDestination.entries.forEach { dest ->
+                                val selected = currentRoute == dest.route
+                                NavigationBarItem(
+                                    selected = selected,
+                                    onClick = { navigateTopLevel(dest.route) },
+                                    icon = {
+                                        Icon(
+                                            imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
+                                            contentDescription = context.getString(dest.labelRes)
+                                        )
+                                    },
+                                    label = {
+                                        Text(
+                                            text = context.getString(dest.labelRes),
+                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    },
+                                    colors = NavigationBarItemDefaults.colors(
+                                        selectedIconColor = MaterialTheme.colorScheme.primary,
+                                        selectedTextColor = MaterialTheme.colorScheme.primary,
+                                        indicatorColor = Color.Transparent,
+                                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                    ),
+                                    modifier = Modifier.testTag(dest.testTag)
+                                )
+                            }
                         }
                     }
                 }
@@ -240,21 +290,27 @@ fun KrasPdfAppRoot(
                             HomeScreen(
                                 uiState = uiState,
                                 onOpenDocument = { id, page -> openReader(id, page) },
+                                onOpenDocumentWithTool = { id, page, tool, readAloud ->
+                                    openReader(id, page, tool, readAloud)
+                                },
+                                onOpenSettings = { openSettings() },
                                 onImportPdf = { importPdfLauncher.launch(arrayOf("application/pdf")) },
                                 onOpenCreatePdf = {
                                     pendingToolDialog = ActiveToolDialog.CREATE_TEXT
+                                    pendingToolDocId = null
                                     navigateTopLevel(KrasRoutes.TOOLS)
                                 },
-                                onImagesToPdf = {
-                                    pickImagesLauncher.launch(
-                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                    )
-                                },
+                                onImagesToPdf = { launchPhotoPicker() },
                                 onOpenMergeTool = {
                                     pendingToolDialog = ActiveToolDialog.MERGE
+                                    pendingToolDocId = null
                                     navigateTopLevel(KrasRoutes.TOOLS)
                                 },
-                                onSeeAllFiles = { navigateTopLevel(KrasRoutes.FILES) },
+                                onOpenCompressTool = {
+                                    pendingToolDialog = ActiveToolDialog.COMPRESS
+                                    pendingToolDocId = null
+                                    navigateTopLevel(KrasRoutes.TOOLS)
+                                },
                                 onToggleLayout = { workspaceViewModel.setLayoutMode(it) },
                                 onToggleFavorite = { workspaceViewModel.toggleFavorite(it) },
                                 onRenameDocument = { doc, name -> workspaceViewModel.renameDocument(doc, name) },
@@ -271,7 +327,9 @@ fun KrasPdfAppRoot(
                             FilesScreen(
                                 uiState = uiState,
                                 onOpenDocument = { id, page -> openReader(id, page) },
+                                onOpenSettings = { openSettings() },
                                 onImportPdf = { importPdfLauncher.launch(arrayOf("application/pdf")) },
+                                onPickPhotosForPdf = { launchPhotoPicker() },
                                 onSelectFolderFilter = { workspaceViewModel.setActiveFolderFilter(it) },
                                 onToggleLayout = { workspaceViewModel.setLayoutMode(it) },
                                 onToggleFavorite = { workspaceViewModel.toggleFavorite(it) },
@@ -295,12 +353,10 @@ fun KrasPdfAppRoot(
                             ToolsScreen(
                                 uiState = uiState,
                                 initialDialog = pendingToolDialog,
+                                preselectedDocumentId = pendingToolDocId,
                                 onConsumeInitialDialog = { pendingToolDialog = ActiveToolDialog.NONE },
-                                onPickImagesForPdf = {
-                                    pickImagesLauncher.launch(
-                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                    )
-                                },
+                                onOpenSettings = { openSettings() },
+                                onPickImagesForPdf = { launchPhotoPicker() },
                                 onCreateTextOrBlankPdf = { title, body, size, landscape ->
                                     workspaceViewModel.createTextOrBlankPdf(title, body, size, landscape)
                                 },
@@ -321,10 +377,11 @@ fun KrasPdfAppRoot(
                             )
                         }
 
-                        composable(KrasRoutes.FAVORITES) {
+                        composable(KrasRoutes.SPACES) {
                             FavoritesScreen(
                                 uiState = uiState,
                                 onOpenDocument = { id, page -> openReader(id, page) },
+                                onOpenSettings = { openSettings() },
                                 onToggleFavorite = { workspaceViewModel.toggleFavorite(it) },
                                 onRenameDocument = { doc, name -> workspaceViewModel.renameDocument(doc, name) },
                                 onDuplicateDocument = { workspaceViewModel.duplicateDocument(it) },
@@ -340,6 +397,7 @@ fun KrasPdfAppRoot(
                         composable(KrasRoutes.SETTINGS) {
                             SettingsScreen(
                                 uiState = uiState,
+                                onNavigateBack = { navController.popBackStack() },
                                 onSelectTheme = { workspaceViewModel.setTheme(it) },
                                 onSelectLanguage = { workspaceViewModel.setLanguage(it) },
                                 onSelectDefaultViewMode = { workspaceViewModel.setDefaultViewMode(it) },
@@ -357,6 +415,14 @@ fun KrasPdfAppRoot(
                                 navArgument("page") {
                                     type = NavType.IntType
                                     defaultValue = -1
+                                },
+                                navArgument("tool") {
+                                    type = NavType.StringType
+                                    defaultValue = "NONE"
+                                },
+                                navArgument("readAloud") {
+                                    type = NavType.BoolType
+                                    defaultValue = false
                                 }
                             ),
                             enterTransition = { fadeIn(animationSpec = tween(100)) },
@@ -366,18 +432,32 @@ fun KrasPdfAppRoot(
                         ) { entry ->
                             val docId = entry.arguments?.getLong("documentId") ?: -1L
                             val pageArg = entry.arguments?.getInt("page") ?: -1
+                            val toolName = entry.arguments?.getString("tool") ?: "NONE"
+                            val readAloudArg = entry.arguments?.getBoolean("readAloud") ?: false
+                            val parsedTool = runCatching { ReaderToolMode.valueOf(toolName) }
+                                .getOrDefault(ReaderToolMode.NONE)
+
                             val readerVm: PdfReaderViewModel = viewModel(
                                 factory = PdfReaderViewModel.factory(
                                     documentId = docId,
                                     initialPage = pageArg,
+                                    initialTool = parsedTool,
+                                    autoStartReadAloud = readAloudArg,
                                     repository = appContainer.documentRepository,
-                                    preferencesRepository = appContainer.preferencesRepository
+                                    preferencesRepository = appContainer.preferencesRepository,
+                                    readAloudController = appContainer.readAloudController
                                 )
                             )
                             PdfReaderScreen(
                                 viewModel = readerVm,
                                 onNavigateBack = { navController.popBackStack() },
-                                onExportDocument = { requestExportDocument(it) }
+                                onExportDocument = { requestExportDocument(it) },
+                                onLaunchToolForDocument = { dialog, targetDocId ->
+                                    pendingToolDialog = dialog
+                                    pendingToolDocId = targetDocId
+                                    navController.popBackStack()
+                                    navigateTopLevel(KrasRoutes.TOOLS)
+                                }
                             )
                         }
                     }

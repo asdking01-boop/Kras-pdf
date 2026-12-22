@@ -8,14 +8,19 @@ import android.view.WindowManager
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -29,6 +34,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -41,6 +47,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -70,6 +77,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
@@ -81,15 +90,16 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -97,14 +107,22 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -114,23 +132,49 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.core.FileFormatters
 import com.example.core.PdfShareAndPrint
 import com.example.core.findActivity
+import com.example.domain.model.NormalizedPoint
+import com.example.domain.model.PageAnnotation
 import com.example.domain.model.PdfBookmark
 import com.example.domain.model.PdfDocumentItem
 import com.example.domain.model.PdfLoadError
+import com.example.domain.model.ReaderToolMode
 import com.example.domain.model.ReaderViewMode
 import com.example.domain.model.ReadingColorFilter
 import com.example.domain.model.ZoomPreference
+import com.example.presentation.components.ColoredToolTile
+import com.example.presentation.tools.ActiveToolDialog
 import com.example.ui.icons.KrasIcons
 import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.KrasGoldStar
+import com.example.ui.theme.KrasGradEnd
+import com.example.ui.theme.KrasGradStart
+import com.example.ui.theme.TileAmberBg
+import com.example.ui.theme.TileAmberFg
+import com.example.ui.theme.TileCrimsonBg
+import com.example.ui.theme.TileCrimsonFg
+import com.example.ui.theme.TileEmeraldBg
+import com.example.ui.theme.TileEmeraldFg
+import com.example.ui.theme.TileIndigoBg
+import com.example.ui.theme.TileIndigoFg
+import com.example.ui.theme.TileNavyBg
+import com.example.ui.theme.TileNavyFg
+import com.example.ui.theme.TileOliveBg
+import com.example.ui.theme.TileOliveFg
+import com.example.ui.theme.TilePlumBg
+import com.example.ui.theme.TilePlumFg
+import com.example.ui.theme.TileSlateBlueBg
+import com.example.ui.theme.TileSlateBlueFg
+import com.example.ui.theme.TileTealBg
+import com.example.ui.theme.TileTealFg
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.launch
 import java.io.File
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -158,12 +202,35 @@ private val NightColorFilter = ColorFilter.colorMatrix(
     )
 )
 
+private val HighlightPalette = listOf(
+    0xFFFFEB3B.toInt(), // Yellow
+    0xFF4ADE80.toInt(), // Mint Green
+    0xFF60A5FA.toInt(), // Sky Blue
+    0xFFF472B6.toInt(), // Pink
+    0xFFFB923C.toInt()  // Orange
+)
+
+private val InkPalette = listOf(
+    0xFFE53935.toInt(), // Crimson
+    0xFF1473E6.toInt(), // Ink Blue
+    0xFF111827.toInt(), // Charcoal Black
+    0xFF16A34A.toInt(), // Forest Green
+    0xFFF59E0B.toInt()  // Amber
+)
+
+private data class PendingPointPlacement(
+    val pageIndex: Int,
+    val x: Float,
+    val y: Float
+)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PdfReaderScreen(
     viewModel: PdfReaderViewModel,
     onNavigateBack: () -> Unit,
-    onExportDocument: (PdfDocumentItem) -> Unit = {}
+    onExportDocument: (PdfDocumentItem) -> Unit = {},
+    onLaunchToolForDocument: (ActiveToolDialog, Long) -> Unit = { _, _ -> }
 ) {
     val context = LocalContext.current
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -175,6 +242,14 @@ fun PdfReaderScreen(
     var showBookmarkDialog by remember { mutableStateOf(false) }
     var showInfoDialog by remember { mutableStateOf(false) }
     var showNavigatorDialog by remember { mutableStateOf(false) }
+    var showMoreToolsSheet by remember { mutableStateOf(false) }
+
+    // Interactive annotation dialogs
+    var pendingTextPlacement by remember { mutableStateOf<PendingPointPlacement?>(null) }
+    var pendingCommentPlacement by remember { mutableStateOf<PendingPointPlacement?>(null) }
+    var pendingSignPlacement by remember { mutableStateOf<PendingPointPlacement?>(null) }
+    var showSignaturePadDialog by remember { mutableStateOf(false) }
+    var inspectingComment by remember { mutableStateOf<PageAnnotation.StickyComment?>(null) }
 
     // Honor Keep Screen On preference using findActivity() so localized ContextWrapper still finds Activity.window
     DisposableEffect(uiState.keepScreenOn, context) {
@@ -194,6 +269,16 @@ fun PdfReaderScreen(
         }
     }
 
+    // Automatically open Signature Pad the first time the user enters Fill & Sign without a signature
+    LaunchedEffect(uiState.activeTool) {
+        if (uiState.activeTool == ReaderToolMode.FILL_SIGN && uiState.savedSignatureStrokes == null) {
+            showSignaturePadDialog = true
+        }
+        if (uiState.activeTool != ReaderToolMode.NONE) {
+            chromeVisible = true
+        }
+    }
+
     var pendingJump by remember { mutableStateOf<Pair<Int, Long>?>(null) }
 
     fun jumpToPage(pageIndex: Int) {
@@ -208,11 +293,15 @@ fun PdfReaderScreen(
         ReadingColorFilter.NIGHT -> NightColorFilter
     }
 
+    val isDarkTheme = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val readerCanvasBackground = when (uiState.readingFilter) {
-        ReadingColorFilter.NIGHT -> Color(0xFF0E1014)
+        ReadingColorFilter.NIGHT -> Color(0xFF0A0B0E)
         ReadingColorFilter.SEPIA -> Color(0xFFE7DFD0)
-        ReadingColorFilter.NORMAL -> MaterialTheme.colorScheme.surfaceVariant
+        ReadingColorFilter.NORMAL -> if (isDarkTheme) Color(0xFF000000) else Color(0xFFE9ECEF)
     }
+
+    val isDrawingTool = uiState.activeTool == ReaderToolMode.HIGHLIGHT || uiState.activeTool == ReaderToolMode.DRAW
+    val showAnnotationContextBar = uiState.activeTool != ReaderToolMode.NONE || uiState.annotations.isNotEmpty()
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -241,9 +330,23 @@ fun PdfReaderScreen(
                     )
                 }
 
+                uiState.isReflowMode && uiState.pageCount > 0 -> {
+                    ReflowReadingCanvas(
+                        pageIndex = uiState.currentPage,
+                        pageCount = uiState.pageCount,
+                        text = uiState.reflowText,
+                        isLoading = uiState.isLoadingReflow,
+                        fontSizeSp = uiState.reflowFontSizeSp,
+                        readingFilter = uiState.readingFilter,
+                        onDecreaseFont = { viewModel.adjustReflowFontSize(-2f) },
+                        onIncreaseFont = { viewModel.adjustReflowFontSize(2f) },
+                        onPrevPage = { if (uiState.currentPage > 0) jumpToPage(uiState.currentPage - 1) },
+                        onNextPage = { if (uiState.currentPage < uiState.pageCount - 1) jumpToPage(uiState.currentPage + 1) },
+                        onExitReflow = { viewModel.toggleReflowMode() }
+                    )
+                }
+
                 uiState.pageCount > 0 -> {
-                    // Initialize listState & pagerState ONLY once document is loaded at its exact startPage,
-                    // preventing wasted Page-0 rendering when resuming a multi-page PDF on page N!
                     androidx.compose.runtime.key(uiState.renderFile) {
                         val initialTarget = remember(uiState.renderFile) {
                             uiState.currentPage.coerceIn(0, (uiState.pageCount - 1).coerceAtLeast(0))
@@ -254,7 +357,6 @@ fun PdfReaderScreen(
                             pageCount = { uiState.pageCount.coerceAtLeast(1) }
                         )
 
-                        // Sync scroll position when toggling Continuous <-> Single Page
                         LaunchedEffect(uiState.viewMode) {
                             val target = uiState.currentPage.coerceIn(0, uiState.pageCount - 1)
                             if (uiState.viewMode == ReaderViewMode.CONTINUOUS) {
@@ -264,7 +366,6 @@ fun PdfReaderScreen(
                             }
                         }
 
-                        // Execute explicit jump requests (search hit, slider, Go-to-Page, bookmark)
                         LaunchedEffect(pendingJump) {
                             val jump = pendingJump ?: return@LaunchedEffect
                             val target = jump.first.coerceIn(0, uiState.pageCount - 1)
@@ -275,7 +376,6 @@ fun PdfReaderScreen(
                             }
                         }
 
-                        // Track continuous scroll page
                         LaunchedEffect(listState, uiState.viewMode, uiState.pageCount) {
                             if (uiState.viewMode == ReaderViewMode.CONTINUOUS) {
                                 snapshotFlow { listState.firstVisibleItemIndex }
@@ -284,7 +384,6 @@ fun PdfReaderScreen(
                             }
                         }
 
-                        // Track single-page pager index
                         LaunchedEffect(pagerState, uiState.viewMode, uiState.pageCount) {
                             if (uiState.viewMode == ReaderViewMode.SINGLE_PAGE) {
                                 snapshotFlow { pagerState.currentPage }
@@ -296,6 +395,7 @@ fun PdfReaderScreen(
                         var panOffset by remember { mutableStateOf(Offset.Zero) }
                         val scale = uiState.zoomScale
                         val currentScaleState by rememberUpdatedState(scale)
+                        val activeToolState by rememberUpdatedState(uiState.activeTool)
 
                         LaunchedEffect(scale) {
                             if (scale <= 1.02f) panOffset = Offset.Zero
@@ -306,13 +406,19 @@ fun PdfReaderScreen(
                                 .fillMaxSize()
                                 .pointerInput(Unit) {
                                     detectTapGestures(
-                                        onTap = { chromeVisible = !chromeVisible },
+                                        onTap = {
+                                            if (activeToolState == ReaderToolMode.NONE) {
+                                                chromeVisible = !chromeVisible
+                                            }
+                                        },
                                         onDoubleTap = {
-                                            if (currentScaleState > 1.2f) {
-                                                viewModel.setZoomScale(1f)
-                                                panOffset = Offset.Zero
-                                            } else {
-                                                viewModel.setZoomScale(2.0f)
+                                            if (activeToolState == ReaderToolMode.NONE) {
+                                                if (currentScaleState > 1.2f) {
+                                                    viewModel.setZoomScale(1f)
+                                                    panOffset = Offset.Zero
+                                                } else {
+                                                    viewModel.setZoomScale(2.0f)
+                                                }
                                             }
                                         }
                                     )
@@ -322,6 +428,11 @@ fun PdfReaderScreen(
                                         awaitFirstDown(requireUnconsumed = false)
                                         do {
                                             val event = awaitPointerEvent()
+                                            if (activeToolState == ReaderToolMode.HIGHLIGHT ||
+                                                activeToolState == ReaderToolMode.DRAW
+                                            ) {
+                                                continue
+                                            }
                                             val pressedCount = event.changes.count { it.pressed }
                                             val zoomChange = event.calculateZoom()
                                             val panChange = event.calculatePan()
@@ -353,8 +464,6 @@ fun PdfReaderScreen(
                                 }
                         ) {
                             val density = LocalDensity.current
-                            // Cap 1x base display width at 1080px (cuts pixel rasterization in half on QHD phones
-                            // while keeping crisp text; zooms up to 1620px/2048px on pinch-in)
                             val baseWidthPx = remember(maxWidth, density) {
                                 with(density) { maxWidth.toPx().toInt().coerceIn(480, 1080) }
                             }
@@ -367,14 +476,16 @@ fun PdfReaderScreen(
                                 (baseWidthPx * renderTierMultiplier).toInt().coerceIn(480, 2048)
                             }
 
-                            // Softly prefetch adjacent pages after scrolling settles
-                            LaunchedEffect(uiState.currentPage, renderWidthPx, uiState.rotationDegrees) {
+                            LaunchedEffect(uiState.currentPage, renderWidthPx, uiState.rotationDegrees, uiState.renderVersion) {
                                 viewModel.prefetchAdjacentPages(uiState.currentPage, renderWidthPx)
                             }
+
+                            val bottomInsetPadding = if (showAnnotationContextBar) 168.dp else 112.dp
 
                             if (uiState.viewMode == ReaderViewMode.CONTINUOUS) {
                                 LazyColumn(
                                     state = listState,
+                                    userScrollEnabled = !isDrawingTool,
                                     modifier = Modifier
                                         .fillMaxSize()
                                         .graphicsLayer(
@@ -384,33 +495,67 @@ fun PdfReaderScreen(
                                             translationY = panOffset.y
                                         ),
                                     contentPadding = PaddingValues(
-                                        top = 84.dp,
-                                        bottom = 120.dp,
-                                        start = if (uiState.zoomPreference == ZoomPreference.FIT_PAGE) 24.dp else 8.dp,
-                                        end = if (uiState.zoomPreference == ZoomPreference.FIT_PAGE) 24.dp else 8.dp
+                                        top = 92.dp,
+                                        bottom = bottomInsetPadding,
+                                        start = if (uiState.zoomPreference == ZoomPreference.FIT_PAGE) 24.dp else 6.dp,
+                                        end = if (uiState.zoomPreference == ZoomPreference.FIT_PAGE) 24.dp else 6.dp
                                     ),
-                                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
                                     items(uiState.pageCount, key = { "pdf_page_$it" }) { pageIdx ->
-                                        val isSearchHit = pageIdx in uiState.searchMatchingPages
+                                        val pageAnnotations = remember(uiState.annotations, pageIdx) {
+                                            uiState.annotations.filter { it.pageIndex == pageIdx }
+                                        }
                                         PdfPageItem(
                                             pageIndex = pageIdx,
                                             totalPages = uiState.pageCount,
                                             renderWidthPx = renderWidthPx,
                                             rotationDegrees = uiState.rotationDegrees,
-                                            isSearchHit = isSearchHit,
+                                            renderVersion = uiState.renderVersion,
+                                            isSearchHit = pageIdx in uiState.searchMatchingPages,
                                             colorFilter = activeColorFilter,
+                                            activeTool = uiState.activeTool,
+                                            activeColorArgb = uiState.activeColorArgb,
+                                            pageAnnotations = pageAnnotations,
                                             getExactCachedBitmap = { w -> viewModel.getCachedBitmap(pageIdx, w) },
                                             getBestCachedBitmap = { w -> viewModel.getBestCachedBitmap(pageIdx, w) },
                                             getCachedAspectRatio = { viewModel.getCachedAspectRatio(pageIdx) },
-                                            renderPage = { w -> viewModel.renderPageBitmap(pageIdx, w) }
+                                            renderPage = { w -> viewModel.renderPageBitmap(pageIdx, w) },
+                                            onAddAnnotation = { viewModel.addAnnotation(it) },
+                                            onTapPlacement = { pIdx, nx, ny ->
+                                                when (uiState.activeTool) {
+                                                    ReaderToolMode.EDIT_TEXT -> pendingTextPlacement = PendingPointPlacement(pIdx, nx, ny)
+                                                    ReaderToolMode.COMMENT -> pendingCommentPlacement = PendingPointPlacement(pIdx, nx, ny)
+                                                    ReaderToolMode.FILL_SIGN -> {
+                                                        val sig = uiState.savedSignatureStrokes
+                                                        if (sig != null) {
+                                                            viewModel.addAnnotation(
+                                                                PageAnnotation.SignatureStamp(
+                                                                    id = System.nanoTime(),
+                                                                    pageIndex = pIdx,
+                                                                    x = nx,
+                                                                    y = ny,
+                                                                    widthRatio = 0.30f,
+                                                                    strokes = sig,
+                                                                    colorArgb = uiState.activeColorArgb
+                                                                )
+                                                            )
+                                                        } else {
+                                                            pendingSignPlacement = PendingPointPlacement(pIdx, nx, ny)
+                                                            showSignaturePadDialog = true
+                                                        }
+                                                    }
+                                                    else -> Unit
+                                                }
+                                            },
+                                            onInspectComment = { inspectingComment = it }
                                         )
                                     }
                                 }
                             } else {
                                 HorizontalPager(
                                     state = pagerState,
-                                    userScrollEnabled = scale <= 1.05f,
+                                    userScrollEnabled = !isDrawingTool && scale <= 1.05f,
                                     modifier = Modifier
                                         .fillMaxSize()
                                         .graphicsLayer(
@@ -419,8 +564,16 @@ fun PdfReaderScreen(
                                             translationX = panOffset.x,
                                             translationY = panOffset.y
                                         ),
-                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 84.dp)
+                                    contentPadding = PaddingValues(
+                                        start = 10.dp,
+                                        end = 10.dp,
+                                        top = 92.dp,
+                                        bottom = bottomInsetPadding
+                                    )
                                 ) { pageIdx ->
+                                    val pageAnnotations = remember(uiState.annotations, pageIdx) {
+                                        uiState.annotations.filter { it.pageIndex == pageIdx }
+                                    }
                                     Box(
                                         modifier = Modifier.fillMaxSize(),
                                         contentAlignment = Alignment.Center
@@ -430,12 +583,44 @@ fun PdfReaderScreen(
                                             totalPages = uiState.pageCount,
                                             renderWidthPx = renderWidthPx,
                                             rotationDegrees = uiState.rotationDegrees,
+                                            renderVersion = uiState.renderVersion,
                                             isSearchHit = pageIdx in uiState.searchMatchingPages,
                                             colorFilter = activeColorFilter,
+                                            activeTool = uiState.activeTool,
+                                            activeColorArgb = uiState.activeColorArgb,
+                                            pageAnnotations = pageAnnotations,
                                             getExactCachedBitmap = { w -> viewModel.getCachedBitmap(pageIdx, w) },
                                             getBestCachedBitmap = { w -> viewModel.getBestCachedBitmap(pageIdx, w) },
                                             getCachedAspectRatio = { viewModel.getCachedAspectRatio(pageIdx) },
-                                            renderPage = { w -> viewModel.renderPageBitmap(pageIdx, w) }
+                                            renderPage = { w -> viewModel.renderPageBitmap(pageIdx, w) },
+                                            onAddAnnotation = { viewModel.addAnnotation(it) },
+                                            onTapPlacement = { pIdx, nx, ny ->
+                                                when (uiState.activeTool) {
+                                                    ReaderToolMode.EDIT_TEXT -> pendingTextPlacement = PendingPointPlacement(pIdx, nx, ny)
+                                                    ReaderToolMode.COMMENT -> pendingCommentPlacement = PendingPointPlacement(pIdx, nx, ny)
+                                                    ReaderToolMode.FILL_SIGN -> {
+                                                        val sig = uiState.savedSignatureStrokes
+                                                        if (sig != null) {
+                                                            viewModel.addAnnotation(
+                                                                PageAnnotation.SignatureStamp(
+                                                                    id = System.nanoTime(),
+                                                                    pageIndex = pIdx,
+                                                                    x = nx,
+                                                                    y = ny,
+                                                                    widthRatio = 0.30f,
+                                                                    strokes = sig,
+                                                                    colorArgb = uiState.activeColorArgb
+                                                                )
+                                                            )
+                                                        } else {
+                                                            pendingSignPlacement = PendingPointPlacement(pIdx, nx, ny)
+                                                            showSignaturePadDialog = true
+                                                        }
+                                                    }
+                                                    else -> Unit
+                                                }
+                                            },
+                                            onInspectComment = { inspectingComment = it }
                                         )
                                     }
                                 }
@@ -459,7 +644,7 @@ fun PdfReaderScreen(
                 }
             }
 
-            // Compact Floating Top Toolbar
+            // Minimal Acrobat-Style Top Toolbar (← | Read Aloud pill | Reflow droplet | Search | Share | ⋮)
             AnimatedVisibility(
                 visible = chromeVisible && uiState.loadError == null,
                 enter = fadeIn(),
@@ -468,7 +653,7 @@ fun PdfReaderScreen(
             ) {
                 Surface(
                     color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
-                    shadowElevation = 4.dp,
+                    shadowElevation = 2.dp,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.statusBarsPadding()) {
@@ -484,61 +669,108 @@ fun PdfReaderScreen(
                             ) {
                                 Icon(
                                     Icons.AutoMirrored.Filled.ArrowBack,
-                                    contentDescription = context.getString(R.string.action_back)
+                                    contentDescription = context.getString(R.string.action_back),
+                                    tint = MaterialTheme.colorScheme.onSurface
                                 )
                             }
-                            Column(
+
+                            Box(
                                 modifier = Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .clickable(enabled = uiState.pageCount > 0) { showNavigatorDialog = true }
-                                    .padding(horizontal = 4.dp, vertical = 2.dp)
+                                    .width(1.dp)
+                                    .height(22.dp)
+                                    .background(MaterialTheme.colorScheme.outlineVariant)
+                            )
+
+                            Spacer(modifier = Modifier.width(10.dp))
+
+                            // Read Aloud pill toggle (🔊 / 🔇) matching Screenshot 1
+                            Surface(
+                                onClick = {
+                                    viewModel.toggleReadAloud(context.getString(R.string.pdf_to_text_empty))
+                                },
+                                shape = RoundedCornerShape(18.dp),
+                                color = if (uiState.isSpeaking) {
+                                    MaterialTheme.colorScheme.primaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceVariant
+                                },
+                                modifier = Modifier.testTag("reader_read_aloud_btn")
                             ) {
-                                Text(
-                                    text = uiState.document?.displayName ?: "",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                if (uiState.pageCount > 0) {
-                                    Text(
-                                        text = context.getString(
-                                            R.string.reader_page_indicator,
-                                            uiState.currentPage + 1,
-                                            uiState.pageCount
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = if (uiState.isSpeaking) KrasIcons.VolumeUp else KrasIcons.VolumeOff,
+                                        contentDescription = context.getString(
+                                            if (uiState.isSpeaking) R.string.reader_read_aloud_stop
+                                            else R.string.reader_read_aloud
                                         ),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontFamily = JetBrainsMonoFamily,
-                                        color = MaterialTheme.colorScheme.primary
+                                        tint = if (uiState.isSpeaking) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurface
+                                        },
+                                        modifier = Modifier.size(18.dp)
                                     )
+                                    if (uiState.pageCount > 0) {
+                                        Text(
+                                            text = "${uiState.currentPage + 1}/${uiState.pageCount}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontFamily = JetBrainsMonoFamily,
+                                            color = if (uiState.isSpeaking) {
+                                                MaterialTheme.colorScheme.primary
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurfaceVariant
+                                            }
+                                        )
+                                    }
                                 }
+                            }
+
+                            Spacer(modifier = Modifier.weight(1f))
+
+                            // Liquid / Reflow Reading Mode droplet icon
+                            IconButton(
+                                onClick = { viewModel.toggleReflowMode() },
+                                modifier = Modifier.testTag("reader_reflow_btn")
+                            ) {
+                                Icon(
+                                    imageVector = KrasIcons.LiquidMode,
+                                    contentDescription = context.getString(R.string.reader_reflow_mode),
+                                    tint = if (uiState.isReflowMode) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface
+                                    }
+                                )
                             }
 
                             IconButton(
                                 onClick = { searchBarOpen = !searchBarOpen },
                                 modifier = Modifier.testTag("reader_search_btn")
                             ) {
-                                Icon(Icons.Filled.Search, contentDescription = context.getString(R.string.action_search))
-                            }
-
-                            IconButton(
-                                onClick = { showNavigatorDialog = true },
-                                modifier = Modifier.testTag("reader_pages_nav_btn")
-                            ) {
                                 Icon(
-                                    KrasIcons.GridView,
-                                    contentDescription = context.getString(R.string.reader_pages_grid)
+                                    Icons.Filled.Search,
+                                    contentDescription = context.getString(R.string.action_search),
+                                    tint = MaterialTheme.colorScheme.onSurface
                                 )
                             }
 
                             IconButton(
-                                onClick = { showBookmarkDialog = true },
-                                modifier = Modifier.testTag("reader_bookmark_btn")
+                                onClick = {
+                                    uiState.document?.let { doc ->
+                                        val ok = PdfShareAndPrint.sharePdf(context, File(doc.localPath), doc.displayName)
+                                        if (!ok) viewModel.showMessage(context.getString(R.string.error_share_or_print))
+                                    }
+                                },
+                                modifier = Modifier.testTag("reader_share_btn")
                             ) {
                                 Icon(
-                                    KrasIcons.BookmarkAdd,
-                                    contentDescription = context.getString(R.string.reader_bookmark_add)
+                                    Icons.Filled.Share,
+                                    contentDescription = context.getString(R.string.action_share),
+                                    tint = MaterialTheme.colorScheme.onSurface
                                 )
                             }
 
@@ -547,12 +779,32 @@ fun PdfReaderScreen(
                                     onClick = { showOverflowMenu = true },
                                     modifier = Modifier.testTag("reader_more_btn")
                                 ) {
-                                    Icon(Icons.Filled.MoreVert, contentDescription = context.getString(R.string.action_more_options))
+                                    Icon(
+                                        Icons.Filled.MoreVert,
+                                        contentDescription = context.getString(R.string.action_more_options),
+                                        tint = MaterialTheme.colorScheme.onSurface
+                                    )
                                 }
                                 DropdownMenu(
                                     expanded = showOverflowMenu,
                                     onDismissRequest = { showOverflowMenu = false }
                                 ) {
+                                    DropdownMenuItem(
+                                        text = { Text(context.getString(R.string.reader_pages_grid)) },
+                                        leadingIcon = { Icon(KrasIcons.GridView, null) },
+                                        onClick = {
+                                            showOverflowMenu = false
+                                            showNavigatorDialog = true
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text(context.getString(R.string.reader_bookmark_add)) },
+                                        leadingIcon = { Icon(KrasIcons.BookmarkAdd, null) },
+                                        onClick = {
+                                            showOverflowMenu = false
+                                            showBookmarkDialog = true
+                                        }
+                                    )
                                     DropdownMenuItem(
                                         text = {
                                             Text(
@@ -590,14 +842,6 @@ fun PdfReaderScreen(
                                         }
                                     )
                                     DropdownMenuItem(
-                                        text = { Text(context.getString(R.string.reader_copy_page_text)) },
-                                        leadingIcon = { Icon(KrasIcons.TextFields, null) },
-                                        onClick = {
-                                            showOverflowMenu = false
-                                            viewModel.extractCurrentPageText()
-                                        }
-                                    )
-                                    DropdownMenuItem(
                                         text = { Text(context.getString(R.string.reader_rotate)) },
                                         leadingIcon = { Icon(KrasIcons.RotateRight, null) },
                                         onClick = {
@@ -626,17 +870,6 @@ fun PdfReaderScreen(
                                         onClick = {
                                             showOverflowMenu = false
                                             uiState.document?.let { onExportDocument(it) }
-                                        }
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text(context.getString(R.string.action_share)) },
-                                        leadingIcon = { Icon(Icons.Filled.Share, null) },
-                                        onClick = {
-                                            showOverflowMenu = false
-                                            uiState.document?.let { doc ->
-                                                val ok = PdfShareAndPrint.sharePdf(context, File(doc.localPath), doc.displayName)
-                                                if (!ok) viewModel.showMessage(context.getString(R.string.error_share_or_print))
-                                            }
                                         }
                                     )
                                     DropdownMenuItem(
@@ -754,111 +987,600 @@ fun PdfReaderScreen(
                 }
             }
 
-            // Compact Bottom Reading Control Bar (Zoom, Fit, Night/Sepia, Mode, Rotate, Page Scrubber)
+            // Floating Pink-Purple Gradient Quick Action Button (bottom-right above toolbar, matching Screenshot 1)
             AnimatedVisibility(
-                visible = chromeVisible && uiState.loadError == null && uiState.pageCount > 0,
+                visible = chromeVisible && uiState.loadError == null && uiState.pageCount > 0 && !showAnnotationContextBar,
                 enter = fadeIn(),
                 exit = fadeOut(),
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .navigationBarsPadding()
+                    .padding(end = 16.dp, bottom = if (uiState.pageCount > 1) 106.dp else 78.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(50.dp)
+                        .clip(CircleShape)
+                        .background(Brush.linearGradient(listOf(KrasGradStart, KrasGradEnd)))
+                        .clickable { showNavigatorDialog = true }
+                        .testTag("reader_pages_nav_btn"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = KrasIcons.AutoAwesome,
+                        contentDescription = context.getString(R.string.reader_pages_grid),
+                        tint = Color.White,
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
+            }
+
+            // Bottom Acrobat Chrome: Contextual Annotation Bar + Optional Scrubber + 6-Action Studio Bar
+            AnimatedVisibility(
+                visible = chromeVisible && uiState.loadError == null && uiState.pageCount > 0,
+                enter = fadeIn() + slideInVertically { it / 2 },
+                exit = fadeOut() + slideOutVertically { it / 2 },
                 modifier = Modifier.align(Alignment.BottomCenter)
             ) {
-                Surface(
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
-                    shadowElevation = 6.dp,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .navigationBarsPadding()
-                            .padding(horizontal = 12.dp, vertical = 6.dp)
-                    ) {
-                        if (uiState.pageCount > 1) {
-                            var sliderVal by remember(uiState.currentPage) {
-                                mutableFloatStateOf(uiState.currentPage.toFloat())
-                            }
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.fillMaxWidth()
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    // Contextual Annotation Controls (Color Swatches, Hint, Undo, Change Signature, Save PDF)
+                    if (showAnnotationContextBar) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.97f),
+                            shadowElevation = 4.dp,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                Text(
-                                    text = "${sliderVal.roundToInt() + 1}",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontFamily = JetBrainsMonoFamily,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                                Slider(
-                                    value = sliderVal,
-                                    onValueChange = { sliderVal = it },
-                                    onValueChangeFinished = { jumpToPage(sliderVal.roundToInt()) },
-                                    valueRange = 0f..(uiState.pageCount - 1).toFloat(),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .padding(horizontal = 10.dp)
-                                )
-                                Text(
-                                    text = "${uiState.pageCount}",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontFamily = JetBrainsMonoFamily,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                                val hintText = when (uiState.activeTool) {
+                                    ReaderToolMode.EDIT_TEXT -> context.getString(R.string.reader_annot_tap_text)
+                                    ReaderToolMode.COMMENT -> context.getString(R.string.reader_annot_tap_comment)
+                                    ReaderToolMode.HIGHLIGHT -> context.getString(R.string.reader_annot_drag_highlight)
+                                    ReaderToolMode.DRAW -> context.getString(R.string.reader_annot_drag_draw)
+                                    ReaderToolMode.FILL_SIGN -> context.getString(R.string.reader_annot_tap_sign)
+                                    ReaderToolMode.NONE -> ""
+                                }
+                                if (hintText.isNotEmpty()) {
+                                    Text(
+                                        text = hintText,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    val palette = if (uiState.activeTool == ReaderToolMode.HIGHLIGHT) {
+                                        HighlightPalette
+                                    } else {
+                                        InkPalette
+                                    }
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        palette.forEach { argb ->
+                                            val selected = uiState.activeColorArgb == argb
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(if (selected) 26.dp else 22.dp)
+                                                    .clip(CircleShape)
+                                                    .background(Color(argb))
+                                                    .border(
+                                                        width = if (selected) 2.5.dp else 1.dp,
+                                                        color = if (selected) Color.White else MaterialTheme.colorScheme.outline,
+                                                        shape = CircleShape
+                                                    )
+                                                    .clickable { viewModel.setActiveColor(argb) }
+                                            )
+                                        }
+                                        if (uiState.activeTool == ReaderToolMode.FILL_SIGN) {
+                                            TextButton(
+                                                onClick = { showSignaturePadDialog = true },
+                                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                                            ) {
+                                                Text(
+                                                    text = context.getString(R.string.reader_signature_change),
+                                                    style = MaterialTheme.typography.labelSmall
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        if (uiState.annotations.isNotEmpty()) {
+                                            IconButton(
+                                                onClick = { viewModel.undoLastAnnotation() },
+                                                enabled = !uiState.isSavingAnnotations,
+                                                modifier = Modifier.size(34.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = KrasIcons.Undo,
+                                                    contentDescription = context.getString(R.string.reader_annot_undo),
+                                                    tint = MaterialTheme.colorScheme.onSurface,
+                                                    modifier = Modifier.size(20.dp)
+                                                )
+                                            }
+                                            Button(
+                                                onClick = {
+                                                    viewModel.saveAnnotations(
+                                                        savedMessage = context.getString(R.string.reader_annot_saved),
+                                                        errorPrefix = context.getString(R.string.action_save)
+                                                    )
+                                                },
+                                                enabled = !uiState.isSavingAnnotations,
+                                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                                modifier = Modifier.height(34.dp)
+                                            ) {
+                                                if (uiState.isSavingAnnotations) {
+                                                    CircularProgressIndicator(
+                                                        modifier = Modifier.size(14.dp),
+                                                        strokeWidth = 2.dp,
+                                                        color = MaterialTheme.colorScheme.onPrimary
+                                                    )
+                                                } else {
+                                                    Text(
+                                                        text = "${context.getString(R.string.reader_annot_save)} (${uiState.annotations.size})",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        fontWeight = FontWeight.Bold
+                                                    )
+                                                }
+                                            }
+                                        } else {
+                                            IconButton(
+                                                onClick = { viewModel.setActiveTool(ReaderToolMode.NONE) },
+                                                modifier = Modifier.size(32.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Filled.Close,
+                                                    contentDescription = context.getString(R.string.action_cancel),
+                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceEvenly,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            IconButton(onClick = { viewModel.zoomOut() }) {
-                                Icon(KrasIcons.ZoomOut, contentDescription = context.getString(R.string.reader_zoom_out))
-                            }
-                            Text(
-                                text = "${(uiState.zoomScale * 100).roundToInt()}%",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontFamily = JetBrainsMonoFamily,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            IconButton(onClick = { viewModel.zoomIn() }) {
-                                Icon(KrasIcons.ZoomIn, contentDescription = context.getString(R.string.reader_zoom_in))
-                            }
-                            IconButton(
-                                onClick = { viewModel.cycleReadingFilter() },
-                                modifier = Modifier.testTag("reader_filter_btn")
-                            ) {
-                                Icon(
-                                    imageVector = KrasIcons.Contrast,
-                                    contentDescription = context.getString(R.string.reader_reading_mode),
-                                    tint = if (uiState.readingFilter != ReadingColorFilter.NORMAL) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurface
-                                    }
-                                )
-                            }
-                            IconButton(
-                                onClick = {
-                                    val next = if (uiState.zoomPreference == ZoomPreference.FIT_WIDTH) {
-                                        ZoomPreference.FIT_PAGE
-                                    } else {
-                                        ZoomPreference.FIT_WIDTH
-                                    }
-                                    viewModel.setZoomFit(next)
+                        HorizontalDivider(thickness = 0.6.dp, color = MaterialTheme.colorScheme.outlineVariant)
+                    }
+
+                    // Main Dark Bottom Bar: Compact Scrubber (when idle) + Acrobat 6-Action Row
+                    Surface(
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.98f),
+                        shadowElevation = 6.dp,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.navigationBarsPadding()) {
+                            if (uiState.pageCount > 1 && !showAnnotationContextBar && !uiState.isReflowMode) {
+                                var sliderVal by remember(uiState.currentPage) {
+                                    mutableFloatStateOf(uiState.currentPage.toFloat())
                                 }
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 14.dp, vertical = 0.dp)
+                                        .height(32.dp)
+                                ) {
+                                    Text(
+                                        text = "${sliderVal.roundToInt() + 1}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontFamily = JetBrainsMonoFamily,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                    Slider(
+                                        value = sliderVal,
+                                        onValueChange = { sliderVal = it },
+                                        onValueChangeFinished = { jumpToPage(sliderVal.roundToInt()) },
+                                        valueRange = 0f..(uiState.pageCount - 1).toFloat(),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .padding(horizontal = 8.dp)
+                                    )
+                                    Text(
+                                        text = "${uiState.pageCount}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontFamily = JetBrainsMonoFamily,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+
+                            HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
+
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 4.dp, vertical = 6.dp),
+                                horizontalArrangement = Arrangement.SpaceEvenly,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(KrasIcons.FitScreen, contentDescription = context.getString(R.string.reader_zoom_fit_page))
-                            }
-                            IconButton(onClick = { viewModel.toggleViewMode() }) {
-                                Icon(
-                                    imageVector = if (uiState.viewMode == ReaderViewMode.CONTINUOUS) KrasIcons.ViewCarousel else KrasIcons.ViewDay,
-                                    contentDescription = context.getString(R.string.reader_mode_single)
+                                ReaderBottomActionItem(
+                                    icon = KrasIcons.EditPdf,
+                                    label = context.getString(R.string.reader_tool_edit),
+                                    active = uiState.activeTool == ReaderToolMode.EDIT_TEXT,
+                                    onClick = { viewModel.setActiveTool(ReaderToolMode.EDIT_TEXT) },
+                                    modifier = Modifier.weight(1f)
                                 )
-                            }
-                            IconButton(onClick = { viewModel.rotateViewClockwise() }) {
-                                Icon(KrasIcons.RotateRight, contentDescription = context.getString(R.string.reader_rotate))
+                                ReaderBottomActionItem(
+                                    icon = KrasIcons.Comment,
+                                    label = context.getString(R.string.reader_tool_comment),
+                                    active = uiState.activeTool == ReaderToolMode.COMMENT,
+                                    onClick = { viewModel.setActiveTool(ReaderToolMode.COMMENT) },
+                                    modifier = Modifier.weight(1f)
+                                )
+                                ReaderBottomActionItem(
+                                    icon = KrasIcons.Highlight,
+                                    label = context.getString(R.string.reader_tool_highlight),
+                                    active = uiState.activeTool == ReaderToolMode.HIGHLIGHT,
+                                    onClick = { viewModel.setActiveTool(ReaderToolMode.HIGHLIGHT) },
+                                    modifier = Modifier.weight(1f)
+                                )
+                                ReaderBottomActionItem(
+                                    icon = KrasIcons.Draw,
+                                    label = context.getString(R.string.reader_tool_draw),
+                                    active = uiState.activeTool == ReaderToolMode.DRAW,
+                                    onClick = { viewModel.setActiveTool(ReaderToolMode.DRAW) },
+                                    modifier = Modifier.weight(1f)
+                                )
+                                ReaderBottomActionItem(
+                                    icon = KrasIcons.FillSign,
+                                    label = context.getString(R.string.reader_tool_fill_sign),
+                                    active = uiState.activeTool == ReaderToolMode.FILL_SIGN,
+                                    onClick = { viewModel.setActiveTool(ReaderToolMode.FILL_SIGN) },
+                                    modifier = Modifier.weight(1f)
+                                )
+                                ReaderBottomActionItem(
+                                    icon = KrasIcons.Apps,
+                                    label = context.getString(R.string.reader_tool_more),
+                                    active = showMoreToolsSheet,
+                                    onClick = { showMoreToolsSheet = true },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("reader_more_tools_btn")
+                                )
                             }
                         }
                     }
                 }
             }
         }
+    }
+
+    // 4-Column "More tools" ModalBottomSheet (matching Screenshot 4!)
+    if (showMoreToolsSheet) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        val openDoc = uiState.document
+        ModalBottomSheet(
+            onDismissRequest = { showMoreToolsSheet = false },
+            sheetState = sheetState,
+            containerColor = MaterialTheme.colorScheme.surface
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 14.dp, vertical = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Text(
+                    text = context.getString(R.string.reader_more_tools_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.padding(horizontal = 6.dp)
+                )
+
+                // Row 1: Export PDF | Combine files | Compress PDF | Set password
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    ColoredToolTile(
+                        icon = KrasIcons.SaveAlt,
+                        label = context.getString(R.string.reader_tool_export),
+                        bgColor = TilePlumBg,
+                        fgColor = TilePlumFg,
+                        onClick = {
+                            showMoreToolsSheet = false
+                            openDoc?.let { onExportDocument(it) }
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                    ColoredToolTile(
+                        icon = KrasIcons.MergeType,
+                        label = context.getString(R.string.reader_tool_combine),
+                        bgColor = TileIndigoBg,
+                        fgColor = TileIndigoFg,
+                        onClick = {
+                            showMoreToolsSheet = false
+                            openDoc?.let { onLaunchToolForDocument(ActiveToolDialog.MERGE, it.id) }
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                    ColoredToolTile(
+                        icon = KrasIcons.Compress,
+                        label = context.getString(R.string.reader_tool_compress),
+                        bgColor = TileCrimsonBg,
+                        fgColor = TileCrimsonFg,
+                        onClick = {
+                            showMoreToolsSheet = false
+                            openDoc?.let { onLaunchToolForDocument(ActiveToolDialog.COMPRESS, it.id) }
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                    ColoredToolTile(
+                        icon = Icons.Filled.Lock,
+                        label = context.getString(R.string.reader_tool_password),
+                        bgColor = TileSlateBlueBg,
+                        fgColor = TileSlateBlueFg,
+                        onClick = {
+                            showMoreToolsSheet = false
+                            openDoc?.let { onLaunchToolForDocument(ActiveToolDialog.PROTECT, it.id) }
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                // Row 2: Organize pages | Rotate pages | Extract text | Watermark
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    ColoredToolTile(
+                        icon = KrasIcons.SwapVert,
+                        label = context.getString(R.string.reader_tool_organize),
+                        bgColor = TileEmeraldBg,
+                        fgColor = TileEmeraldFg,
+                        onClick = {
+                            showMoreToolsSheet = false
+                            openDoc?.let { onLaunchToolForDocument(ActiveToolDialog.REORDER, it.id) }
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                    ColoredToolTile(
+                        icon = KrasIcons.RotateRight,
+                        label = context.getString(R.string.reader_tool_rotate_pages),
+                        bgColor = TileTealBg,
+                        fgColor = TileTealFg,
+                        onClick = {
+                            showMoreToolsSheet = false
+                            openDoc?.let { onLaunchToolForDocument(ActiveToolDialog.ROTATE, it.id) }
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                    ColoredToolTile(
+                        icon = KrasIcons.TextSnippet,
+                        label = context.getString(R.string.reader_tool_recognize_text),
+                        bgColor = TileOliveBg,
+                        fgColor = TileOliveFg,
+                        onClick = {
+                            showMoreToolsSheet = false
+                            viewModel.extractCurrentPageText()
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                    ColoredToolTile(
+                        icon = KrasIcons.Watermark,
+                        label = context.getString(R.string.reader_tool_watermark),
+                        bgColor = TileAmberBg,
+                        fgColor = TileAmberFg,
+                        onClick = {
+                            showMoreToolsSheet = false
+                            openDoc?.let { onLaunchToolForDocument(ActiveToolDialog.WATERMARK, it.id) }
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                // Row 3: Add Text | PDF to Images | Read aloud | Reading Mode
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    ColoredToolTile(
+                        icon = KrasIcons.TextFields,
+                        label = context.getString(R.string.reader_tool_add_text),
+                        bgColor = TilePlumBg,
+                        fgColor = TilePlumFg,
+                        onClick = {
+                            showMoreToolsSheet = false
+                            viewModel.setActiveTool(ReaderToolMode.EDIT_TEXT)
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                    ColoredToolTile(
+                        icon = KrasIcons.PhotoLibrary,
+                        label = context.getString(R.string.reader_tool_to_images),
+                        bgColor = TileNavyBg,
+                        fgColor = TileNavyFg,
+                        onClick = {
+                            showMoreToolsSheet = false
+                            openDoc?.let { onLaunchToolForDocument(ActiveToolDialog.PDF_TO_IMAGES, it.id) }
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                    ColoredToolTile(
+                        icon = KrasIcons.VolumeUp,
+                        label = context.getString(R.string.reader_read_aloud),
+                        bgColor = TileNavyBg,
+                        fgColor = TileNavyFg,
+                        onClick = {
+                            showMoreToolsSheet = false
+                            viewModel.toggleReadAloud(context.getString(R.string.pdf_to_text_empty))
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                    ColoredToolTile(
+                        icon = KrasIcons.Contrast,
+                        label = context.getString(R.string.reader_tool_night),
+                        bgColor = TileIndigoBg,
+                        fgColor = TileIndigoFg,
+                        onClick = {
+                            showMoreToolsSheet = false
+                            viewModel.cycleReadingFilter()
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+            }
+        }
+    }
+
+    // Add Text Stamp Dialog
+    pendingTextPlacement?.let { placement ->
+        var inputText by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { pendingTextPlacement = null },
+            title = { Text(context.getString(R.string.reader_annot_add_text_title)) },
+            text = {
+                OutlinedTextField(
+                    value = inputText,
+                    onValueChange = { inputText = it },
+                    label = { Text(context.getString(R.string.reader_annot_text_hint)) },
+                    minLines = 2,
+                    maxLines = 4,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.addAnnotation(
+                            PageAnnotation.TextStamp(
+                                id = System.nanoTime(),
+                                pageIndex = placement.pageIndex,
+                                x = placement.x,
+                                y = placement.y,
+                                text = inputText.trim(),
+                                colorArgb = uiState.activeColorArgb
+                            )
+                        )
+                        pendingTextPlacement = null
+                    },
+                    enabled = inputText.isNotBlank()
+                ) {
+                    Text(context.getString(R.string.action_confirm))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingTextPlacement = null }) {
+                    Text(context.getString(R.string.action_cancel))
+                }
+            }
+        )
+    }
+
+    // Add Sticky Comment Dialog
+    pendingCommentPlacement?.let { placement ->
+        var commentText by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { pendingCommentPlacement = null },
+            title = { Text(context.getString(R.string.reader_annot_add_comment_title)) },
+            text = {
+                OutlinedTextField(
+                    value = commentText,
+                    onValueChange = { commentText = it },
+                    label = { Text(context.getString(R.string.reader_annot_comment_hint)) },
+                    minLines = 2,
+                    maxLines = 5,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.addAnnotation(
+                            PageAnnotation.StickyComment(
+                                id = System.nanoTime(),
+                                pageIndex = placement.pageIndex,
+                                x = placement.x,
+                                y = placement.y,
+                                text = commentText.trim(),
+                                colorArgb = uiState.activeColorArgb
+                            )
+                        )
+                        pendingCommentPlacement = null
+                    },
+                    enabled = commentText.isNotBlank()
+                ) {
+                    Text(context.getString(R.string.action_confirm))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingCommentPlacement = null }) {
+                    Text(context.getString(R.string.action_cancel))
+                }
+            }
+        )
+    }
+
+    // Inspect / Delete Sticky Comment Dialog
+    inspectingComment?.let { comment ->
+        AlertDialog(
+            onDismissRequest = { inspectingComment = null },
+            title = { Text(context.getString(R.string.reader_tool_comment)) },
+            text = {
+                Text(
+                    text = comment.text,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { inspectingComment = null }) {
+                    Text(context.getString(R.string.action_confirm))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.removeAnnotation(comment.id)
+                        inspectingComment = null
+                    }
+                ) {
+                    Text(
+                        text = context.getString(R.string.action_delete),
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+            }
+        )
+    }
+
+    // Interactive Finger-Draw Signature Pad Dialog
+    if (showSignaturePadDialog) {
+        SignaturePadDialog(
+            inkColor = Color(uiState.activeColorArgb),
+            onDismiss = {
+                showSignaturePadDialog = false
+                pendingSignPlacement = null
+            },
+            onConfirm = { strokes ->
+                viewModel.setSavedSignature(strokes)
+                showSignaturePadDialog = false
+                pendingSignPlacement?.let { placement ->
+                    viewModel.addAnnotation(
+                        PageAnnotation.SignatureStamp(
+                            id = System.nanoTime(),
+                            pageIndex = placement.pageIndex,
+                            x = placement.x,
+                            y = placement.y,
+                            widthRatio = 0.30f,
+                            strokes = strokes,
+                            colorArgb = uiState.activeColorArgb
+                        )
+                    )
+                    pendingSignPlacement = null
+                }
+            }
+        )
     }
 
     // Quick Page Navigator (Go to Page + Visual Page Grid + Document Bookmarks)
@@ -1029,6 +1751,278 @@ fun PdfReaderScreen(
     }
 }
 
+@Composable
+private fun ReaderBottomActionItem(
+    icon: ImageVector,
+    label: String,
+    active: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val tint = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 4.dp, horizontal = 2.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(3.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = tint,
+            modifier = Modifier.size(21.dp)
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+            color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center
+        )
+    }
+}
+
+@Composable
+private fun ReflowReadingCanvas(
+    pageIndex: Int,
+    pageCount: Int,
+    text: String?,
+    isLoading: Boolean,
+    fontSizeSp: Float,
+    readingFilter: ReadingColorFilter,
+    onDecreaseFont: () -> Unit,
+    onIncreaseFont: () -> Unit,
+    onPrevPage: () -> Unit,
+    onNextPage: () -> Unit,
+    onExitReflow: () -> Unit
+) {
+    val context = LocalContext.current
+    val bgColor = when (readingFilter) {
+        ReadingColorFilter.SEPIA -> Color(0xFFF3EBDC)
+        else -> MaterialTheme.colorScheme.background
+    }
+    val fgColor = when (readingFilter) {
+        ReadingColorFilter.SEPIA -> Color(0xFF2B2318)
+        else -> MaterialTheme.colorScheme.onBackground
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(bgColor)
+            .padding(top = 92.dp, bottom = 92.dp, start = 20.dp, end = 20.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 12.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    onClick = onDecreaseFont,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                    modifier = Modifier.height(34.dp)
+                ) {
+                    Text("A-", fontWeight = FontWeight.Bold)
+                }
+                OutlinedButton(
+                    onClick = onIncreaseFont,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                    modifier = Modifier.height(34.dp)
+                ) {
+                    Text("A+", fontWeight = FontWeight.Bold)
+                }
+            }
+            TextButton(onClick = onExitReflow) {
+                Text(context.getString(R.string.reader_pdf_view))
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+            contentAlignment = Alignment.TopStart
+        ) {
+            when {
+                isLoading -> {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                    }
+                }
+                text.isNullOrBlank() -> {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text(
+                            text = context.getString(R.string.pdf_to_text_empty),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = fgColor.copy(alpha = 0.7f),
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
+                else -> {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState())
+                    ) {
+                        SelectionContainer {
+                            Text(
+                                text = text,
+                                style = MaterialTheme.typography.bodyLarge.copy(
+                                    fontSize = fontSizeSp.sp,
+                                    lineHeight = (fontSizeSp * 1.55f).sp
+                                ),
+                                color = fgColor
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        if (pageCount > 1) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TextButton(onClick = onPrevPage, enabled = pageIndex > 0) {
+                    Text("‹ ${pageIndex}")
+                }
+                Text(
+                    text = "${pageIndex + 1} / $pageCount",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontFamily = JetBrainsMonoFamily,
+                    color = fgColor.copy(alpha = 0.75f)
+                )
+                TextButton(onClick = onNextPage, enabled = pageIndex < pageCount - 1) {
+                    Text("${pageIndex + 2} ›")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SignaturePadDialog(
+    inkColor: Color,
+    onDismiss: () -> Unit,
+    onConfirm: (List<List<NormalizedPoint>>) -> Unit
+) {
+    val context = LocalContext.current
+    val strokes = remember { mutableStateListOf<List<NormalizedPoint>>() }
+    var currentStroke by remember { mutableStateOf<List<NormalizedPoint>>(emptyList()) }
+    var padSize by remember { mutableStateOf(IntSize.Zero) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(context.getString(R.string.reader_signature_title)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = context.getString(R.string.reader_signature_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(170.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color.White)
+                        .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(12.dp))
+                        .onSizeChanged { padSize = it }
+                        .pointerInput(Unit) {
+                            detectDragGestures(
+                                onDragStart = { offset ->
+                                    if (padSize.width > 0 && padSize.height > 0) {
+                                        currentStroke = listOf(
+                                            NormalizedPoint(
+                                                (offset.x / padSize.width).coerceIn(0f, 1f),
+                                                (offset.y / padSize.height).coerceIn(0f, 1f)
+                                            )
+                                        )
+                                    }
+                                },
+                                onDrag = { change, _ ->
+                                    change.consume()
+                                    if (padSize.width > 0 && padSize.height > 0) {
+                                        val pt = NormalizedPoint(
+                                            (change.position.x / padSize.width).coerceIn(0f, 1f),
+                                            (change.position.y / padSize.height).coerceIn(0f, 1f)
+                                        )
+                                        currentStroke = currentStroke + pt
+                                    }
+                                },
+                                onDragEnd = {
+                                    if (currentStroke.size >= 2) {
+                                        strokes.add(currentStroke)
+                                    }
+                                    currentStroke = emptyList()
+                                },
+                                onDragCancel = {
+                                    currentStroke = emptyList()
+                                }
+                            )
+                        }
+                ) {
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        // Subtle signature baseline
+                        drawLine(
+                            color = Color(0xFFD0D5DD),
+                            start = Offset(24f, size.height * 0.78f),
+                            end = Offset(size.width - 24f, size.height * 0.78f),
+                            strokeWidth = 2f
+                        )
+                        val allStrokes = strokes.toList() + listOfNotNull(currentStroke.takeIf { it.size >= 2 })
+                        allStrokes.forEach { pts ->
+                            val path = Path().apply {
+                                moveTo(pts.first().x * size.width, pts.first().y * size.height)
+                                for (i in 1 until pts.size) {
+                                    lineTo(pts[i].x * size.width, pts[i].y * size.height)
+                                }
+                            }
+                            drawPath(
+                                path = path,
+                                color = inkColor,
+                                style = Stroke(width = 6f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onConfirm(strokes.toList()) },
+                enabled = strokes.isNotEmpty()
+            ) {
+                Text(context.getString(R.string.reader_signature_use))
+            }
+        },
+        dismissButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (strokes.isNotEmpty()) {
+                    TextButton(onClick = { strokes.clear() }) {
+                        Text(context.getString(R.string.reader_signature_clear))
+                    }
+                }
+                TextButton(onClick = onDismiss) {
+                    Text(context.getString(R.string.action_cancel))
+                }
+            }
+        }
+    )
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ReaderNavigatorDialog(
@@ -1055,7 +2049,6 @@ private fun ReaderNavigatorDialog(
                     .height(380.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                // Quick Go-to-Page input row
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -1254,20 +2247,29 @@ private fun PdfPageItem(
     totalPages: Int,
     renderWidthPx: Int,
     rotationDegrees: Int,
+    renderVersion: Int,
     isSearchHit: Boolean,
     colorFilter: ColorFilter?,
+    activeTool: ReaderToolMode,
+    activeColorArgb: Int,
+    pageAnnotations: List<PageAnnotation>,
     getExactCachedBitmap: (Int) -> Bitmap?,
     getBestCachedBitmap: (Int) -> Bitmap?,
     getCachedAspectRatio: () -> Float?,
-    renderPage: suspend (Int) -> Result<Bitmap>
+    renderPage: suspend (Int) -> Result<Bitmap>,
+    onAddAnnotation: (PageAnnotation) -> Unit,
+    onTapPlacement: (Int, Float, Float) -> Unit,
+    onInspectComment: (PageAnnotation.StickyComment) -> Unit
 ) {
     val context = LocalContext.current
-    // Seed immediately from best cached bitmap (including pre-warmed 460px preview) -> ZERO Frame-0 spinner!
     var bitmap by remember(pageIndex) { mutableStateOf(getBestCachedBitmap(renderWidthPx)) }
     var aspectRatio by remember(pageIndex) { mutableFloatStateOf(getCachedAspectRatio() ?: 0.707f) }
     var failed by remember(pageIndex) { mutableStateOf(false) }
 
-    LaunchedEffect(pageIndex, renderWidthPx, rotationDegrees) {
+    var pageBoxSize by remember { mutableStateOf(IntSize.Zero) }
+    var liveDragPoints by remember { mutableStateOf<List<NormalizedPoint>>(emptyList()) }
+
+    LaunchedEffect(pageIndex, renderWidthPx, rotationDegrees, renderVersion) {
         val exactCached = getExactCachedBitmap(renderWidthPx)
         if (exactCached != null) {
             bitmap = exactCached
@@ -1277,7 +2279,6 @@ private fun PdfPageItem(
         }
         failed = false
 
-        // Pass 1 (Instant Preview): if page isn't rendered yet, draw a fast 460px preview (~20ms) first
         val previewWidth = PdfReaderViewModel.FAST_PREVIEW_WIDTH_PX
         if (bitmap == null && renderWidthPx > previewWidth + 120) {
             val preview = getExactCachedBitmap(previewWidth)
@@ -1288,7 +2289,6 @@ private fun PdfPageItem(
             }
         }
 
-        // Pass 2 (Crisp Display): upgrade to full target resolution with zero flash
         val res = renderPage(renderWidthPx)
         res.onSuccess { bmp ->
             bitmap = bmp
@@ -1304,14 +2304,81 @@ private fun PdfPageItem(
         aspectRatio
     }
 
+    val isDragTool = activeTool == ReaderToolMode.HIGHLIGHT || activeTool == ReaderToolMode.DRAW
+    val isTapTool = activeTool == ReaderToolMode.EDIT_TEXT ||
+        activeTool == ReaderToolMode.COMMENT ||
+        activeTool == ReaderToolMode.FILL_SIGN
+
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(8.dp),
+        shape = RoundedCornerShape(4.dp),
         colors = CardDefaults.cardColors(containerColor = Color.White),
         border = if (isSearchHit) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
-        elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
     ) {
-        Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxWidth()
+                .onSizeChanged { pageBoxSize = it }
+                .then(
+                    if (isDragTool) {
+                        Modifier.pointerInput(pageIndex, activeTool, activeColorArgb) {
+                            detectDragGestures(
+                                onDragStart = { offset ->
+                                    if (pageBoxSize.width > 0 && pageBoxSize.height > 0) {
+                                        liveDragPoints = listOf(
+                                            NormalizedPoint(
+                                                (offset.x / pageBoxSize.width).coerceIn(0f, 1f),
+                                                (offset.y / pageBoxSize.height).coerceIn(0f, 1f)
+                                            )
+                                        )
+                                    }
+                                },
+                                onDrag = { change, _ ->
+                                    change.consume()
+                                    if (pageBoxSize.width > 0 && pageBoxSize.height > 0) {
+                                        val pt = NormalizedPoint(
+                                            (change.position.x / pageBoxSize.width).coerceIn(0f, 1f),
+                                            (change.position.y / pageBoxSize.height).coerceIn(0f, 1f)
+                                        )
+                                        liveDragPoints = liveDragPoints + pt
+                                    }
+                                },
+                                onDragEnd = {
+                                    if (liveDragPoints.size >= 2) {
+                                        val isHighlight = activeTool == ReaderToolMode.HIGHLIGHT
+                                        onAddAnnotation(
+                                            PageAnnotation.Stroke(
+                                                id = System.nanoTime(),
+                                                pageIndex = pageIndex,
+                                                points = liveDragPoints,
+                                                colorArgb = activeColorArgb,
+                                                widthRatio = if (isHighlight) 0.032f else 0.0065f,
+                                                isHighlighter = isHighlight
+                                            )
+                                        )
+                                    }
+                                    liveDragPoints = emptyList()
+                                },
+                                onDragCancel = { liveDragPoints = emptyList() }
+                            )
+                        }
+                    } else if (isTapTool) {
+                        Modifier.pointerInput(pageIndex, activeTool) {
+                            detectTapGestures { offset ->
+                                if (pageBoxSize.width > 0 && pageBoxSize.height > 0) {
+                                    val nx = (offset.x / pageBoxSize.width).coerceIn(0.03f, 0.97f)
+                                    val ny = (offset.y / pageBoxSize.height).coerceIn(0.03f, 0.97f)
+                                    onTapPlacement(pageIndex, nx, ny)
+                                }
+                            }
+                        }
+                    } else {
+                        Modifier
+                    }
+                ),
+            contentAlignment = Alignment.Center
+        ) {
             val bmp = bitmap
             when {
                 bmp != null && !bmp.isRecycled -> {
@@ -1359,6 +2426,133 @@ private fun PdfPageItem(
                             strokeWidth = 2.5.dp,
                             color = MaterialTheme.colorScheme.primary
                         )
+                    }
+                }
+            }
+
+            // Live Vector Annotation Overlay (Highlights, Pen Drawings, Signatures)
+            if (pageAnnotations.isNotEmpty() || liveDragPoints.size >= 2) {
+                Canvas(modifier = Modifier.matchParentSize()) {
+                    pageAnnotations.forEach { annot ->
+                        when (annot) {
+                            is PageAnnotation.Stroke -> {
+                                if (annot.points.size >= 2) {
+                                    val path = Path().apply {
+                                        moveTo(annot.points.first().x * size.width, annot.points.first().y * size.height)
+                                        for (i in 1 until annot.points.size) {
+                                            lineTo(annot.points[i].x * size.width, annot.points[i].y * size.height)
+                                        }
+                                    }
+                                    drawPath(
+                                        path = path,
+                                        color = Color(annot.colorArgb).copy(alpha = if (annot.isHighlighter) 0.38f else 0.96f),
+                                        style = Stroke(
+                                            width = (annot.widthRatio * size.width).coerceAtLeast(3f),
+                                            cap = StrokeCap.Round,
+                                            join = StrokeJoin.Round
+                                        )
+                                    )
+                                }
+                            }
+                            is PageAnnotation.SignatureStamp -> {
+                                val sigW = (annot.widthRatio * size.width).coerceIn(40f, size.width * 0.7f)
+                                val sigH = sigW * 0.42f
+                                val originX = (annot.x * size.width - sigW / 2f).coerceIn(4f, (size.width - sigW - 4f).coerceAtLeast(0f))
+                                val originY = (annot.y * size.height - sigH / 2f).coerceIn(4f, (size.height - sigH - 4f).coerceAtLeast(0f))
+                                annot.strokes.forEach { strokePts ->
+                                    if (strokePts.size >= 2) {
+                                        val path = Path().apply {
+                                            moveTo(originX + strokePts.first().x * sigW, originY + strokePts.first().y * sigH)
+                                            for (i in 1 until strokePts.size) {
+                                                lineTo(originX + strokePts[i].x * sigW, originY + strokePts[i].y * sigH)
+                                            }
+                                        }
+                                        drawPath(
+                                            path = path,
+                                            color = Color(annot.colorArgb),
+                                            style = Stroke(
+                                                width = (sigW * 0.022f).coerceIn(2.2f, 6f),
+                                                cap = StrokeCap.Round,
+                                                join = StrokeJoin.Round
+                                            )
+                                        )
+                                    }
+                                }
+                            }
+                            else -> Unit
+                        }
+                    }
+
+                    if (liveDragPoints.size >= 2) {
+                        val isHighlight = activeTool == ReaderToolMode.HIGHLIGHT
+                        val path = Path().apply {
+                            moveTo(liveDragPoints.first().x * size.width, liveDragPoints.first().y * size.height)
+                            for (i in 1 until liveDragPoints.size) {
+                                lineTo(liveDragPoints[i].x * size.width, liveDragPoints[i].y * size.height)
+                            }
+                        }
+                        drawPath(
+                            path = path,
+                            color = Color(activeColorArgb).copy(alpha = if (isHighlight) 0.38f else 0.96f),
+                            style = Stroke(
+                                width = ((if (isHighlight) 0.032f else 0.0065f) * size.width).coerceAtLeast(3f),
+                                cap = StrokeCap.Round,
+                                join = StrokeJoin.Round
+                            )
+                        )
+                    }
+                }
+            }
+
+            // Text Stamp & Sticky Comment Compose Overlays (crisp Arabic/English & tappable pins)
+            val overlayDensity = LocalDensity.current
+            if (pageBoxSize.width > 0 && pageBoxSize.height > 0) {
+                val boxWdp = with(overlayDensity) { pageBoxSize.width.toDp() }
+                val boxHdp = with(overlayDensity) { pageBoxSize.height.toDp() }
+
+                pageAnnotations.forEach { annot ->
+                    when (annot) {
+                        is PageAnnotation.TextStamp -> {
+                            Text(
+                                text = annot.text,
+                                color = Color(annot.colorArgb),
+                                style = MaterialTheme.typography.bodyMedium.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp
+                                ),
+                                modifier = Modifier
+                                    .align(Alignment.TopStart)
+                                    .offset(
+                                        x = (boxWdp * annot.x).coerceIn(4.dp, (boxWdp - 40.dp).coerceAtLeast(4.dp)),
+                                        y = (boxHdp * annot.y - 10.dp).coerceIn(4.dp, (boxHdp - 24.dp).coerceAtLeast(4.dp))
+                                    )
+                            )
+                        }
+                        is PageAnnotation.StickyComment -> {
+                            Surface(
+                                onClick = { onInspectComment(annot) },
+                                shape = RoundedCornerShape(6.dp),
+                                color = Color(annot.colorArgb),
+                                shadowElevation = 3.dp,
+                                modifier = Modifier
+                                    .align(Alignment.TopStart)
+                                    .offset(
+                                        x = (boxWdp * annot.x - 13.dp).coerceIn(2.dp, (boxWdp - 28.dp).coerceAtLeast(2.dp)),
+                                        y = (boxHdp * annot.y - 13.dp).coerceIn(2.dp, (boxHdp - 28.dp).coerceAtLeast(2.dp))
+                                    )
+                                    .size(26.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = KrasIcons.Comment,
+                                        contentDescription = annot.text,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                }
+                            }
+                        }
+                        else -> Unit
                     }
                 }
             }

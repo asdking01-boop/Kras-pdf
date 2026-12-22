@@ -7,6 +7,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,17 +17,22 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -56,8 +62,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -65,7 +74,9 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.core.FileFormatters
 import com.example.core.ThumbnailCache
@@ -74,6 +85,7 @@ import com.example.domain.model.PdfDocumentItem
 import com.example.domain.model.PdfFolder
 import com.example.ui.icons.KrasIcons
 import com.example.ui.theme.JetBrainsMonoFamily
+import com.example.ui.theme.KrasBrandRed
 import com.example.ui.theme.KrasGoldStar
 
 @Composable
@@ -88,7 +100,7 @@ fun KrasBrandHeader(
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            KrasLogoMark(modifier = Modifier.size(38.dp))
+            KrasLogoMark(modifier = Modifier.size(36.dp))
             Spacer(modifier = Modifier.width(12.dp))
             Column {
                 Text(
@@ -108,17 +120,139 @@ fun KrasBrandHeader(
     }
 }
 
+/**
+ * Clean Acrobat-inspired top chrome: iconic crimson KRAS PDF emblem on the left,
+ * search trigger and circular settings/profile button on the right.
+ */
+@Composable
+fun AcrobatTopBar(
+    onSearchClick: (() -> Unit)? = null,
+    onSettingsClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    extraActions: @Composable (() -> Unit)? = null
+) {
+    val context = LocalContext.current
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            KrasLogoMark(modifier = Modifier.size(34.dp))
+            Text(
+                text = context.getString(R.string.app_name),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onBackground
+            )
+        }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            extraActions?.invoke()
+            if (onSearchClick != null) {
+                IconButton(
+                    onClick = onSearchClick,
+                    modifier = Modifier.testTag("top_search_btn")
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Search,
+                        contentDescription = context.getString(R.string.action_search),
+                        tint = MaterialTheme.colorScheme.onBackground
+                    )
+                }
+            }
+            Surface(
+                onClick = onSettingsClick,
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier
+                    .size(34.dp)
+                    .testTag("top_settings_btn")
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Outlined.Settings,
+                        contentDescription = context.getString(R.string.nav_settings),
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(19.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Colorful dark-tinted rounded-square action tile matching Acrobat Studio's Home carousel,
+ * Create/Tools 4-column grid, and Reader's "More tools" modal sheet.
+ */
+@Composable
+fun ColoredToolTile(
+    icon: ImageVector,
+    label: String,
+    bgColor: Color,
+    fgColor: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    tileSize: Dp = 56.dp
+) {
+    val isLightTheme = MaterialTheme.colorScheme.background.luminance() > 0.5f
+    val containerColor = if (isLightTheme) fgColor.copy(alpha = 0.14f) else bgColor
+    val iconColor = if (isLightTheme) fgColor.copy(alpha = 0.92f) else fgColor
+
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 4.dp, vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = containerColor,
+            modifier = Modifier.size(tileSize)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = label,
+                    tint = iconColor,
+                    modifier = Modifier.size(26.dp)
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(7.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(lineHeight = 14.sp),
+            fontWeight = FontWeight.Medium,
+            color = MaterialTheme.colorScheme.onSurface,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
 @Composable
 fun KrasLogoMark(modifier: Modifier = Modifier) {
-    val primary = MaterialTheme.colorScheme.primary
-    val onPrimary = MaterialTheme.colorScheme.onPrimary
+    val brandRed = KrasBrandRed
+    val onBrand = Color.White
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(10.dp))
-            .background(primary),
+            .background(brandRed),
         contentAlignment = Alignment.Center
     ) {
-        Canvas(modifier = Modifier.fillMaxSize().padding(7.dp)) {
+        Canvas(modifier = Modifier.fillMaxSize().padding(6.dp)) {
             val w = size.width
             val h = size.height
             val docPath = Path().apply {
@@ -129,16 +263,16 @@ fun KrasLogoMark(modifier: Modifier = Modifier) {
                 lineTo(w * 0.14f, h)
                 close()
             }
-            drawPath(docPath, color = onPrimary)
+            drawPath(docPath, color = onBrand)
             val fold = Path().apply {
                 moveTo(w * 0.66f, 0f)
                 lineTo(w * 0.66f, h * 0.26f)
                 lineTo(w * 0.92f, h * 0.26f)
                 close()
             }
-            drawPath(fold, color = primary.copy(alpha = 0.72f))
+            drawPath(fold, color = brandRed.copy(alpha = 0.72f))
             drawRoundRect(
-                color = primary,
+                color = brandRed,
                 topLeft = Offset(w * 0.24f, h * 0.44f),
                 size = Size(w * 0.14f, h * 0.44f),
                 cornerRadius = CornerRadius(2f, 2f)
@@ -152,7 +286,7 @@ fun KrasLogoMark(modifier: Modifier = Modifier) {
                 lineTo(w * 0.62f, h * 0.88f)
                 close()
             }
-            drawPath(kArm, color = primary)
+            drawPath(kArm, color = brandRed)
         }
     }
 }
@@ -586,10 +720,274 @@ fun DocumentGridCard(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun AcrobatDocumentRow(
+    document: PdfDocumentItem,
+    isSelected: Boolean = false,
+    selectionMode: Boolean = false,
+    onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
+    onToggleFavorite: () -> Unit,
+    onRename: () -> Unit,
+    onDuplicate: () -> Unit,
+    onMoveFolder: () -> Unit,
+    onExportDevice: () -> Unit = {},
+    onShare: () -> Unit,
+    onPrint: () -> Unit,
+    onDelete: () -> Unit,
+    onRequestThumbnail: ((PdfDocumentItem) -> Unit)? = null,
+    showDivider: Boolean = true,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val activeLocale = remember(context) { context.currentLocale() }
+    var menuExpanded by remember { mutableStateOf(false) }
+
+    val readProgress = remember(document.lastReadPage, document.pageCount) {
+        if (document.pageCount > 1 && document.lastReadPage > 0) {
+            ((document.lastReadPage + 1).toFloat() / document.pageCount.toFloat()).coerceIn(0f, 1f)
+        } else 0f
+    }
+
+    val relativeDate = remember(document.lastModified, activeLocale) {
+        FileFormatters.formatRelativeDate(
+            timestampMillis = document.lastModified,
+            justNowLabel = context.getString(R.string.home_just_now),
+            locale = activeLocale
+        )
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("doc_card_${document.id}")
+            .background(
+                if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
+                else Color.Transparent
+            )
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick
+            )
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box {
+                PdfThumbnailBox(
+                    document = document,
+                    onRequestThumbnail = onRequestThumbnail,
+                    modifier = Modifier
+                        .width(50.dp)
+                        .height(54.dp)
+                )
+                if (selectionMode && isSelected) {
+                    Icon(
+                        imageVector = Icons.Filled.CheckCircle,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(2.dp)
+                            .background(MaterialTheme.colorScheme.background, CircleShape)
+                            .size(18.dp)
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.width(14.dp))
+
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = document.displayName,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Icon(
+                        imageVector = KrasIcons.Smartphone,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(13.dp)
+                    )
+                    val metaLine = buildString {
+                        append("PDF")
+                        if (relativeDate.isNotEmpty()) {
+                            append(" • ")
+                            append(relativeDate)
+                        }
+                        append(" • ")
+                        append(FileFormatters.formatFileSize(document.fileSizeBytes))
+                    }
+                    Text(
+                        text = metaLine,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    if (document.isFavorite) {
+                        Icon(
+                            imageVector = Icons.Filled.Star,
+                            contentDescription = null,
+                            tint = KrasGoldStar,
+                            modifier = Modifier.size(13.dp)
+                        )
+                    }
+                }
+                if (readProgress > 0f) {
+                    Spacer(modifier = Modifier.height(5.dp))
+                    LinearProgressIndicator(
+                        progress = { readProgress },
+                        modifier = Modifier
+                            .fillMaxWidth(0.6f)
+                            .height(2.dp)
+                            .clip(RoundedCornerShape(1.dp)),
+                        color = MaterialTheme.colorScheme.primary,
+                        trackColor = MaterialTheme.colorScheme.surfaceVariant
+                    )
+                }
+            }
+
+            if (!selectionMode) {
+                Box {
+                    IconButton(
+                        onClick = { menuExpanded = true },
+                        modifier = Modifier.testTag("more_btn_${document.id}")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.MoreVert,
+                            contentDescription = context.getString(R.string.action_more_options),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(21.dp)
+                        )
+                    }
+                    DocumentOverflowMenu(
+                        expanded = menuExpanded,
+                        isFavorite = document.isFavorite,
+                        onDismiss = { menuExpanded = false },
+                        onToggleFavorite = { menuExpanded = false; onToggleFavorite() },
+                        onRename = { menuExpanded = false; onRename() },
+                        onDuplicate = { menuExpanded = false; onDuplicate() },
+                        onMoveFolder = { menuExpanded = false; onMoveFolder() },
+                        onExportDevice = { menuExpanded = false; onExportDevice() },
+                        onShare = { menuExpanded = false; onShare() },
+                        onPrint = { menuExpanded = false; onPrint() },
+                        onDelete = { menuExpanded = false; onDelete() }
+                    )
+                }
+            }
+        }
+        if (showDivider) {
+            HorizontalDivider(
+                modifier = Modifier.padding(start = 80.dp, end = 16.dp),
+                thickness = 0.6.dp,
+                color = MaterialTheme.colorScheme.outlineVariant
+            )
+        }
+    }
+}
+
+@Composable
+fun QuickDocumentPickerDialog(
+    title: String,
+    documents: List<PdfDocumentItem>,
+    onDismiss: () -> Unit,
+    onSelect: (PdfDocumentItem) -> Unit,
+    onImportInstead: () -> Unit
+) {
+    val context = LocalContext.current
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            if (documents.isEmpty()) {
+                Text(
+                    text = context.getString(R.string.tools_no_eligible_docs),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 320.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    items(documents, key = { "pick_${it.id}" }) { doc ->
+                        Surface(
+                            onClick = { onSelect(doc) },
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = KrasIcons.PictureAsPdf,
+                                    contentDescription = null,
+                                    tint = KrasBrandRed,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = doc.displayName,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = FileFormatters.formatFileSize(doc.fileSizeBytes),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            if (documents.isEmpty()) {
+                Button(onClick = {
+                    onDismiss()
+                    onImportInstead()
+                }) {
+                    Text(context.getString(R.string.action_import_pdf))
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(context.getString(R.string.action_cancel))
+            }
+        }
+    )
+}
+
 @Composable
 private fun DocumentOverflowMenu(
     expanded: Boolean,
+    isFavorite: Boolean = false,
     onDismiss: () -> Unit,
+    onToggleFavorite: (() -> Unit)? = null,
     onRename: () -> Unit,
     onDuplicate: () -> Unit,
     onMoveFolder: () -> Unit,
@@ -600,6 +998,19 @@ private fun DocumentOverflowMenu(
 ) {
     val context = LocalContext.current
     DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
+        if (onToggleFavorite != null) {
+            DropdownMenuItem(
+                text = { Text(context.getString(R.string.action_favorite)) },
+                leadingIcon = {
+                    Icon(
+                        imageVector = if (isFavorite) Icons.Filled.Star else KrasIcons.StarBorder,
+                        contentDescription = null,
+                        tint = if (isFavorite) KrasGoldStar else MaterialTheme.colorScheme.onSurface
+                    )
+                },
+                onClick = onToggleFavorite
+            )
+        }
         DropdownMenuItem(
             text = { Text(context.getString(R.string.action_rename)) },
             leadingIcon = { Icon(KrasIcons.Rename, null) },

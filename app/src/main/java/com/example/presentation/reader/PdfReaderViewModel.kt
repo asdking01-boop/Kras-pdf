@@ -4,12 +4,16 @@ import android.graphics.Bitmap
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.example.core.PdfReadAloudController
 import com.example.data.preferences.UserPreferencesRepository
 import com.example.data.repository.DocumentRepository
+import com.example.domain.model.NormalizedPoint
+import com.example.domain.model.PageAnnotation
 import com.example.domain.model.PdfBookmark
 import com.example.domain.model.PdfDocumentItem
 import com.example.domain.model.PdfLoadError
 import com.example.domain.model.PdfMetadataInfo
+import com.example.domain.model.ReaderToolMode
 import com.example.domain.model.ReaderViewMode
 import com.example.domain.model.ReadingColorFilter
 import com.example.domain.model.ZoomPreference
@@ -33,6 +37,7 @@ data class PdfReaderUiState(
     val isLoading: Boolean = true,
     val document: PdfDocumentItem? = null,
     val renderFile: File? = null,
+    val renderVersion: Int = 0,
     val pageCount: Int = 0,
     val currentPage: Int = 0,
     val viewMode: ReaderViewMode = ReaderViewMode.CONTINUOUS,
@@ -51,14 +56,35 @@ data class PdfReaderUiState(
     val currentMatchIndex: Int = 0,
     val extractedPageText: String? = null,
     val isExtractingText: Boolean = false,
+    val activeTool: ReaderToolMode = ReaderToolMode.NONE,
+    val activeColorArgb: Int = DEFAULT_HIGHLIGHT_COLOR,
+    val annotations: List<PageAnnotation> = emptyList(),
+    val savedSignatureStrokes: List<List<NormalizedPoint>>? = null,
+    val isSavingAnnotations: Boolean = false,
+    val isReflowMode: Boolean = false,
+    val reflowText: String? = null,
+    val isLoadingReflow: Boolean = false,
+    val reflowFontSizeSp: Float = 17f,
+    val isSpeaking: Boolean = false,
     val snackbarMessage: String? = null
-)
+) {
+    companion object {
+        const val DEFAULT_HIGHLIGHT_COLOR: Int = 0xFFFFEB3B.toInt()
+        const val DEFAULT_DRAW_COLOR: Int = 0xFFE53935.toInt()
+        const val DEFAULT_TEXT_COLOR: Int = 0xFF1473E6.toInt()
+        const val DEFAULT_COMMENT_COLOR: Int = 0xFFF59E0B.toInt()
+        const val DEFAULT_SIGN_COLOR: Int = 0xFF0D2340.toInt()
+    }
+}
 
 class PdfReaderViewModel(
     private val documentId: Long,
     private val initialPageArg: Int,
+    private val initialToolArg: ReaderToolMode,
+    private val autoStartReadAloudArg: Boolean,
     private val repository: DocumentRepository,
-    private val preferencesRepository: UserPreferencesRepository
+    private val preferencesRepository: UserPreferencesRepository,
+    private val readAloudController: PdfReadAloudController
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(PdfReaderUiState())
@@ -71,11 +97,22 @@ class PdfReaderViewModel(
     private var searchJob: Job? = null
     private var progressSaveJob: Job? = null
     private var prefetchJob: Job? = null
+    private var reflowJob: Job? = null
     private var lastPersistedPage: Int = -1
+    private var initialActionsApplied: Boolean = false
 
     init {
         loadDocument()
         observeDocumentBookmarks()
+        observeSpeechState()
+    }
+
+    private fun observeSpeechState() {
+        viewModelScope.launch {
+            readAloudController.isSpeaking.collect { speaking ->
+                _uiState.update { it.copy(isSpeaking = speaking) }
+            }
+        }
     }
 
     private fun observeDocumentBookmarks() {
@@ -146,6 +183,7 @@ class PdfReaderViewModel(
                         loadError = null
                     )
                 }
+                applyInitialEntryActions()
                 // Persist lastOpenedAt asynchronously without blocking UI render
                 launch { repository.updateReadingProgress(doc.id, startPage) }
                 return@launch
@@ -201,6 +239,7 @@ class PdfReaderViewModel(
                             loadError = null
                         )
                     }
+                    applyInitialEntryActions()
                     launch { repository.updateReadingProgress(doc.id, startPage) }
                 }
                 is PdfInspectionResult.PasswordRequired -> {
@@ -224,6 +263,17 @@ class PdfReaderViewModel(
                     }
                 }
             }
+        }
+    }
+
+    private fun applyInitialEntryActions() {
+        if (initialActionsApplied) return
+        initialActionsApplied = true
+        if (initialToolArg != ReaderToolMode.NONE) {
+            setActiveTool(initialToolArg)
+        }
+        if (autoStartReadAloudArg) {
+            toggleReadAloud(emptyTextMessage = "")
         }
     }
 
@@ -312,6 +362,9 @@ class PdfReaderViewModel(
         val clamped = pageIndex.coerceIn(0, (_uiState.value.pageCount - 1).coerceAtLeast(0))
         if (clamped != _uiState.value.currentPage) {
             _uiState.update { it.copy(currentPage = clamped) }
+            if (_uiState.value.isReflowMode) {
+                loadReflowPageText(clamped)
+            }
             val docId = _uiState.value.document?.id ?: return
             // Debounce DB writes while flinging rapidly across many pages
             progressSaveJob?.cancel()
@@ -375,6 +428,163 @@ class PdfReaderViewModel(
             _uiState.update { it.copy(document = doc.copy(isFavorite = nextFav)) }
         }
     }
+
+    // ---- Interactive Annotation Tools ----
+
+    fun setActiveTool(tool: ReaderToolMode) {
+        _uiState.update { state ->
+            val nextTool = if (state.activeTool == tool) ReaderToolMode.NONE else tool
+            val defaultColor = when (nextTool) {
+                ReaderToolMode.HIGHLIGHT -> PdfReaderUiState.DEFAULT_HIGHLIGHT_COLOR
+                ReaderToolMode.DRAW -> PdfReaderUiState.DEFAULT_DRAW_COLOR
+                ReaderToolMode.EDIT_TEXT -> PdfReaderUiState.DEFAULT_TEXT_COLOR
+                ReaderToolMode.COMMENT -> PdfReaderUiState.DEFAULT_COMMENT_COLOR
+                ReaderToolMode.FILL_SIGN -> PdfReaderUiState.DEFAULT_SIGN_COLOR
+                ReaderToolMode.NONE -> state.activeColorArgb
+            }
+            state.copy(
+                activeTool = nextTool,
+                activeColorArgb = defaultColor,
+                isReflowMode = if (nextTool != ReaderToolMode.NONE) false else state.isReflowMode
+            )
+        }
+    }
+
+    fun setActiveColor(colorArgb: Int) {
+        _uiState.update { it.copy(activeColorArgb = colorArgb) }
+    }
+
+    fun addAnnotation(annotation: PageAnnotation) {
+        _uiState.update { it.copy(annotations = it.annotations + annotation) }
+    }
+
+    fun removeAnnotation(annotationId: Long) {
+        _uiState.update { it.copy(annotations = it.annotations.filterNot { item -> item.id == annotationId }) }
+    }
+
+    fun undoLastAnnotation() {
+        _uiState.update { state ->
+            if (state.annotations.isEmpty()) state
+            else state.copy(annotations = state.annotations.dropLast(1))
+        }
+    }
+
+    fun setSavedSignature(strokes: List<List<NormalizedPoint>>) {
+        _uiState.update { it.copy(savedSignatureStrokes = strokes) }
+    }
+
+    fun saveAnnotations(savedMessage: String, errorPrefix: String) {
+        val state = _uiState.value
+        val doc = state.document ?: return
+        val pending = state.annotations
+        if (pending.isEmpty() || state.isSavingAnnotations) return
+
+        _uiState.update { it.copy(isSavingAnnotations = true) }
+        viewModelScope.launch {
+            val result = repository.saveAnnotatedDocument(
+                source = doc,
+                annotations = pending,
+                password = activePassword,
+                saveAsCopy = false
+            )
+            result.onSuccess { updatedDoc ->
+                var targetFile = File(updatedDoc.localPath)
+                if (activePassword != null) {
+                    val temp = repository.pdfEngine.createDecryptedTempCopy(targetFile, activePassword!!).getOrNull()
+                    if (temp != null) {
+                        decryptedTempFile?.delete()
+                        decryptedTempFile = temp
+                        targetFile = temp
+                    }
+                }
+                cachedPagesText = null
+                // Pre-warm current page preview so re-render after save is completely flash-free
+                repository.pdfEngine.renderPage(
+                    file = targetFile,
+                    pageIndex = _uiState.value.currentPage,
+                    targetWidthPx = FAST_PREVIEW_WIDTH_PX,
+                    extraRotationDegrees = _uiState.value.rotationDegrees
+                )
+                _uiState.update { cur ->
+                    cur.copy(
+                        document = updatedDoc,
+                        renderFile = targetFile,
+                        renderVersion = cur.renderVersion + 1,
+                        annotations = emptyList(),
+                        activeTool = ReaderToolMode.NONE,
+                        isSavingAnnotations = false,
+                        snackbarMessage = savedMessage
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update { cur ->
+                    cur.copy(
+                        isSavingAnnotations = false,
+                        snackbarMessage = "$errorPrefix: ${err.localizedMessage ?: "Error"}"
+                    )
+                }
+            }
+        }
+    }
+
+    // ---- Read Aloud (Native Android TextToSpeech) ----
+
+    fun toggleReadAloud(emptyTextMessage: String) {
+        if (readAloudController.isSpeaking.value) {
+            readAloudController.stop()
+            return
+        }
+        val file = _uiState.value.renderFile ?: return
+        val page = _uiState.value.currentPage
+        viewModelScope.launch {
+            val text = cachedPagesText?.getOrNull(page)?.trim()
+                ?: repository.pdfEngine.extractPageText(file, page, activePassword).getOrDefault("").trim()
+            if (text.isBlank()) {
+                if (emptyTextMessage.isNotBlank()) {
+                    _uiState.update { it.copy(snackbarMessage = emptyTextMessage) }
+                }
+            } else {
+                readAloudController.speak(text)
+            }
+        }
+    }
+
+    // ---- Liquid / Text Reflow Reading Mode ----
+
+    fun toggleReflowMode() {
+        val nextEnabled = !_uiState.value.isReflowMode
+        _uiState.update {
+            it.copy(
+                isReflowMode = nextEnabled,
+                activeTool = if (nextEnabled) ReaderToolMode.NONE else it.activeTool
+            )
+        }
+        if (nextEnabled) {
+            loadReflowPageText(_uiState.value.currentPage)
+        }
+    }
+
+    fun adjustReflowFontSize(deltaSp: Float) {
+        _uiState.update {
+            it.copy(reflowFontSizeSp = (it.reflowFontSizeSp + deltaSp).coerceIn(13f, 28f))
+        }
+    }
+
+    private fun loadReflowPageText(pageIndex: Int) {
+        val file = _uiState.value.renderFile ?: return
+        cachedPagesText?.getOrNull(pageIndex)?.let { cached ->
+            _uiState.update { it.copy(isLoadingReflow = false, reflowText = cached.trim()) }
+            return
+        }
+        reflowJob?.cancel()
+        _uiState.update { it.copy(isLoadingReflow = true) }
+        reflowJob = viewModelScope.launch {
+            val text = repository.pdfEngine.extractPageText(file, pageIndex, activePassword).getOrDefault("").trim()
+            _uiState.update { it.copy(isLoadingReflow = false, reflowText = text) }
+        }
+    }
+
+    // ---- Search & Text Extraction ----
 
     fun searchText(query: String, onFirstMatch: (Int) -> Unit = {}) {
         val cleanQuery = query.trim()
@@ -490,9 +700,11 @@ class PdfReaderViewModel(
 
     override fun onCleared() {
         super.onCleared()
+        readAloudController.stop()
         progressSaveJob?.cancel()
         prefetchJob?.cancel()
         searchJob?.cancel()
+        reflowJob?.cancel()
 
         val docId = _uiState.value.document?.id
         val currentPage = _uiState.value.currentPage
@@ -520,12 +732,23 @@ class PdfReaderViewModel(
         fun factory(
             documentId: Long,
             initialPage: Int,
+            initialTool: ReaderToolMode = ReaderToolMode.NONE,
+            autoStartReadAloud: Boolean = false,
             repository: DocumentRepository,
-            preferencesRepository: UserPreferencesRepository
+            preferencesRepository: UserPreferencesRepository,
+            readAloudController: PdfReadAloudController
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                return PdfReaderViewModel(documentId, initialPage, repository, preferencesRepository) as T
+                return PdfReaderViewModel(
+                    documentId = documentId,
+                    initialPageArg = initialPage,
+                    initialToolArg = initialTool,
+                    autoStartReadAloudArg = autoStartReadAloud,
+                    repository = repository,
+                    preferencesRepository = preferencesRepository,
+                    readAloudController = readAloudController
+                ) as T
             }
         }
     }

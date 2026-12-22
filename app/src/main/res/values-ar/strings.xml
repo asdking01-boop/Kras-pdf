@@ -238,4 +238,66 @@
     <string name="msg_images_exported">تم تصدير %1$d صورة من الصفحات</string>
     <string name="msg_copied_clipboard">تم نسخ النص إلى الحافظة</string>
     <string name="msg_bookmark_saved">تم حفظ الإشارة المرجعية للصفحة %1$d</string>
+
+    <!-- Studio UI & Annotation Strings -->
+    <string name="nav_create">إنشاء</string>
+    <string name="nav_spaces">المساحات</string>
+    <string name="home_welcome">مرحباً بك</string>
+    <string name="home_what_to_do">ماذا تريد أن تفعل؟</string>
+    <string name="home_tab_recent">الأخيرة</string>
+    <string name="home_tab_starred">المميزة</string>
+    <string name="home_tab_on_device">على الجهاز</string>
+    <string name="home_just_now">الآن</string>
+    <string name="banner_read_aloud_title">القراءة الصوتية للمستندات</string>
+    <string name="banner_read_aloud_desc">استمع إلى ملفاتك أثناء التنقل. اختر ملفاً للبدء فوراً.</string>
+    <string name="banner_compress_title">ضغط وحماية محلية</string>
+    <string name="banner_compress_desc">قلّل حجم الملفات الكبيرة أو احمِها بكلمة مرور 128-bit على جهازك.</string>
+    <string name="files_on_this_device">على هذا الجهاز</string>
+    <string name="files_photos">الصور</string>
+    <string name="files_browse_more">تصفح المزيد من الملفات</string>
+    <string name="files_browse_more_sub">التنزيلات، Google Drive، OneDrive والتخزين</string>
+    <string name="files_folders_section">المجلدات</string>
+    <string name="quick_add_title">إنشاء أو استيراد</string>
+
+    <!-- Reader Toolbar & Annotations -->
+    <string name="reader_tool_edit">تعديل PDF</string>
+    <string name="reader_tool_comment">تعليق</string>
+    <string name="reader_tool_highlight">تظليل</string>
+    <string name="reader_tool_draw">رسم</string>
+    <string name="reader_tool_fill_sign">تعبئة وتوقيع</string>
+    <string name="reader_tool_more">المزيد</string>
+    <string name="reader_read_aloud">قراءة صوتية</string>
+    <string name="reader_read_aloud_stop">إيقاف القراءة</string>
+    <string name="reader_reflow_mode">وضع النص المرن</string>
+    <string name="reader_pdf_view">عرض PDF الأصلي</string>
+    <string name="reader_annot_tap_text">اضغط في أي مكان بالصفحة لإضافة نص</string>
+    <string name="reader_annot_tap_comment">اضغط في أي مكان بالصفحة لإضافة تعليق</string>
+    <string name="reader_annot_drag_highlight">اسحب على الصفحة للتظليل</string>
+    <string name="reader_annot_drag_draw">ارسم بحرية على أي صفحة</string>
+    <string name="reader_annot_tap_sign">اضغط في أي مكان بالصفحة لوضع توقيعك</string>
+    <string name="reader_annot_add_text_title">إضافة نص إلى الصفحة</string>
+    <string name="reader_annot_text_hint">اكتب النص (عربي أو إنجليزي)</string>
+    <string name="reader_annot_add_comment_title">إضافة ملاحظة تعليق</string>
+    <string name="reader_annot_comment_hint">اكتب تعليقك هنا…</string>
+    <string name="reader_signature_title">إنشاء توقيع</string>
+    <string name="reader_signature_hint">وقّع داخل المربع أدناه</string>
+    <string name="reader_signature_clear">مسح</string>
+    <string name="reader_signature_use">استخدام التوقيع</string>
+    <string name="reader_signature_change">تغيير التوقيع</string>
+    <string name="reader_annot_undo">تراجع</string>
+    <string name="reader_annot_save">حفظ في PDF</string>
+    <string name="reader_annot_saved">تم حفظ التعديلات داخل ملف PDF</string>
+    <string name="reader_more_tools_title">المزيد من الأدوات</string>
+    <string name="reader_tool_export">تصدير PDF</string>
+    <string name="reader_tool_combine">دمج الملفات</string>
+    <string name="reader_tool_compress">ضغط PDF</string>
+    <string name="reader_tool_password">تعيين كلمة مرور</string>
+    <string name="reader_tool_organize">تنظيم الصفحات</string>
+    <string name="reader_tool_rotate_pages">تدوير الصفحات</string>
+    <string name="reader_tool_recognize_text">استخراج النص</string>
+    <string name="reader_tool_watermark">علامة مائية</string>
+    <string name="reader_tool_add_text">نص</string>
+    <string name="reader_tool_to_images">PDF إلى صور</string>
+    <string name="reader_tool_night">نمط القراءة</string>
+    <string name="reader_pick_doc_for_action">اختر ملف PDF للفتح</string>
 </resources>

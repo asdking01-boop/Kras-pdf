@@ -19,6 +19,7 @@ import android.text.TextDirectionHeuristics
 import android.text.TextPaint
 import android.util.LruCache
 import com.example.domain.model.CompressionLevel
+import com.example.domain.model.PageAnnotation
 import com.example.domain.model.PageSizePreset
 import com.example.domain.model.PdfMetadataInfo
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
@@ -39,6 +40,7 @@ import com.tom_roush.pdfbox.pdmodel.graphics.image.JPEGFactory
 import com.tom_roush.pdfbox.pdmodel.graphics.image.LosslessFactory
 import com.tom_roush.pdfbox.pdmodel.graphics.image.PDImageXObject
 import com.tom_roush.pdfbox.pdmodel.graphics.state.PDExtendedGraphicsState
+import com.tom_roush.pdfbox.pdmodel.interactive.annotation.PDAnnotationText
 import com.tom_roush.pdfbox.text.PDFTextStripper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -1240,6 +1242,196 @@ class PdfEngine(private val context: Context) {
             }
             results
         }
+    }
+
+    /**
+     * Permanently burns interactive reader annotations (Highlight, Freehand Draw, Text Stamp,
+     * Sticky Comment, and Handwritten Vector Signature) into the target PDF file.
+     */
+    suspend fun applyAnnotationsToPdf(
+        sourceFile: File,
+        outputFile: File,
+        annotations: List<PageAnnotation>,
+        password: String? = null
+    ): Result<File> = withContext(Dispatchers.IO) {
+        if (annotations.isEmpty()) {
+            return@withContext Result.failure(IllegalArgumentException("No annotations to save"))
+        }
+        ensurePdfBoxInitialized()
+        runCatching {
+            val byPage = annotations.groupBy { it.pageIndex }
+            loadPdDocument(sourceFile, password).use { doc ->
+                for ((pageIdx, pageAnnotations) in byPage) {
+                    currentCoroutineContext().ensureActive()
+                    if (pageIdx !in 0 until doc.numberOfPages) continue
+                    val page = doc.getPage(pageIdx)
+                    val box = page.cropBox ?: page.mediaBox
+                    val pw = box.width
+                    val ph = box.height
+
+                    PDPageContentStream(
+                        doc,
+                        page,
+                        PDPageContentStream.AppendMode.APPEND,
+                        true,
+                        true
+                    ).use { cs ->
+                        for (annot in pageAnnotations) {
+                            val r = Color.red(annot.colorArgb) / 255f
+                            val g = Color.green(annot.colorArgb) / 255f
+                            val b = Color.blue(annot.colorArgb) / 255f
+
+                            when (annot) {
+                                is PageAnnotation.Stroke -> {
+                                    if (annot.points.size < 2) continue
+                                    cs.saveGraphicsState()
+                                    if (annot.isHighlighter) {
+                                        val gs = PDExtendedGraphicsState().apply {
+                                            strokingAlphaConstant = 0.38f
+                                            nonStrokingAlphaConstant = 0.38f
+                                        }
+                                        cs.setGraphicsStateParameters(gs)
+                                    }
+                                    cs.setStrokingColor(r, g, b)
+                                    cs.setLineWidth((annot.widthRatio * pw).coerceIn(1.2f, 36f))
+                                    cs.setLineCapStyle(1)
+                                    cs.setLineJoinStyle(1)
+                                    val first = annot.points.first()
+                                    cs.moveTo(box.lowerLeftX + first.x * pw, box.lowerLeftY + (1f - first.y) * ph)
+                                    for (i in 1 until annot.points.size) {
+                                        val pt = annot.points[i]
+                                        cs.lineTo(box.lowerLeftX + pt.x * pw, box.lowerLeftY + (1f - pt.y) * ph)
+                                    }
+                                    cs.stroke()
+                                    cs.restoreGraphicsState()
+                                }
+
+                                is PageAnnotation.TextStamp -> {
+                                    val clean = annot.text.trim()
+                                    if (clean.isEmpty()) continue
+                                    val px = box.lowerLeftX + annot.x * pw
+                                    val py = box.lowerLeftY + (1f - annot.y) * ph
+                                    cs.saveGraphicsState()
+                                    if (isWinAnsiOnly(clean)) {
+                                        val font = PDType1Font.HELVETICA_BOLD
+                                        val size = annot.fontSizePts.coerceIn(9f, 36f)
+                                        cs.beginText()
+                                        cs.setFont(font, size)
+                                        cs.setNonStrokingColor(r, g, b)
+                                        cs.newLineAtOffset(px, py)
+                                        for ((lineIdx, line) in sanitizeWinAnsi(clean).split("\n").withIndex()) {
+                                            if (lineIdx > 0) cs.newLineAtOffset(0f, -(size * 1.25f))
+                                            cs.showText(line)
+                                        }
+                                        cs.endText()
+                                    } else {
+                                        val bmp = renderUnicodeTextStampBitmap(clean, annot.colorArgb)
+                                        if (bmp != null) {
+                                            try {
+                                                val img = LosslessFactory.createFromImage(doc, bmp)
+                                                val targetH = (annot.fontSizePts * 1.45f).coerceIn(14f, 64f)
+                                                val ratio = img.width.toFloat() / img.height.toFloat().coerceAtLeast(1f)
+                                                val targetW = (targetH * ratio).coerceAtMost(pw * 0.85f)
+                                                cs.drawImage(img, px.coerceAtMost(box.upperRightX - targetW), py - targetH * 0.3f, targetW, targetH)
+                                            } finally {
+                                                bmp.recycle()
+                                            }
+                                        }
+                                    }
+                                    cs.restoreGraphicsState()
+                                }
+
+                                is PageAnnotation.StickyComment -> {
+                                    val px = box.lowerLeftX + annot.x * pw
+                                    val py = box.lowerLeftY + (1f - annot.y) * ph
+                                    // Embed standard PDF sticky note annotation (readable in Acrobat/Chrome/Preview)
+                                    val pdNote = PDAnnotationText().apply {
+                                        contents = annot.text
+                                        titlePopup = "KRAS PDF"
+                                        rectangle = PDRectangle(px - 10f, py - 10f, 20f, 20f)
+                                    }
+                                    page.annotations.add(pdNote)
+
+                                    // Also draw a subtle compact comment pin indicator so Android PdfRenderer displays it
+                                    cs.saveGraphicsState()
+                                    cs.setNonStrokingColor(r, g, b)
+                                    cs.addRect(px - 8f, py - 8f, 16f, 16f)
+                                    cs.fill()
+                                    cs.setStrokingColor(1f, 1f, 1f)
+                                    cs.setLineWidth(1.2f)
+                                    cs.moveTo(px - 4.5f, py + 2.5f)
+                                    cs.lineTo(px + 4.5f, py + 2.5f)
+                                    cs.moveTo(px - 4.5f, py - 1.5f)
+                                    cs.lineTo(px + 2.5f, py - 1.5f)
+                                    cs.stroke()
+                                    cs.restoreGraphicsState()
+                                }
+
+                                is PageAnnotation.SignatureStamp -> {
+                                    val sigW = (annot.widthRatio * pw).coerceIn(60f, pw * 0.7f)
+                                    val sigH = sigW * 0.42f
+                                    val originX = (box.lowerLeftX + annot.x * pw - sigW / 2f)
+                                        .coerceIn(box.lowerLeftX + 6f, (box.upperRightX - sigW - 6f).coerceAtLeast(box.lowerLeftX))
+                                    val originY = (box.lowerLeftY + (1f - annot.y) * ph - sigH / 2f)
+                                        .coerceIn(box.lowerLeftY + 6f, (box.upperRightY - sigH - 6f).coerceAtLeast(box.lowerLeftY))
+
+                                    cs.saveGraphicsState()
+                                    cs.setStrokingColor(r, g, b)
+                                    cs.setLineWidth((sigW * 0.018f).coerceIn(1.4f, 4.0f))
+                                    cs.setLineCapStyle(1)
+                                    cs.setLineJoinStyle(1)
+                                    for (stroke in annot.strokes) {
+                                        if (stroke.size < 2) continue
+                                        val p0 = stroke.first()
+                                        cs.moveTo(originX + p0.x * sigW, originY + (1f - p0.y) * sigH)
+                                        for (i in 1 until stroke.size) {
+                                            val p = stroke[i]
+                                            cs.lineTo(originX + p.x * sigW, originY + (1f - p.y) * sigH)
+                                        }
+                                        cs.stroke()
+                                    }
+                                    cs.restoreGraphicsState()
+                                }
+                            }
+                        }
+                    }
+                }
+                doc.save(outputFile)
+            }
+            outputFile
+        }.onFailure {
+            outputFile.delete()
+        }
+    }
+
+    private fun renderUnicodeTextStampBitmap(text: String, colorArgb: Int): Bitmap? {
+        return runCatching {
+            val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = colorArgb
+                textSize = 54f
+                typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            }
+            val dir = if (containsRtl(text)) {
+                TextDirectionHeuristics.FIRSTSTRONG_RTL
+            } else {
+                TextDirectionHeuristics.FIRSTSTRONG_LTR
+            }
+            val maxW = 1200
+            val layout = StaticLayout.Builder.obtain(text, 0, text.length, paint, maxW)
+                .setAlignment(Layout.Alignment.ALIGN_NORMAL)
+                .setTextDirection(dir)
+                .build()
+            val textWidth = (0 until layout.lineCount)
+                .maxOfOrNull { layout.getLineWidth(it).toInt() }
+                ?.coerceIn(40, maxW) ?: 200
+            val bmpW = (textWidth + 20).coerceAtMost(maxW)
+            val bmpH = (layout.height + 16).coerceIn(48, 800)
+            val bmp = Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bmp)
+            canvas.translate(10f, 8f)
+            layout.draw(canvas)
+            bmp
+        }.getOrNull()
     }
 
     private fun renderUnicodeWatermarkBitmap(text: String): Bitmap? {

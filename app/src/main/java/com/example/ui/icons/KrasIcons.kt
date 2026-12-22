@@ -224,4 +224,64 @@ object KrasIcons {
     val AutoAwesome: ImageVector by lazy {
         icon("AutoAwesome", "M19,9l1.25,-2.75L23,5l-2.75,-1.25L19,1l-1.25,2.75L15,5l2.75,1.25L19,9zM11.5,9.5L9,4L6.5,9.5L1,12l5.5,2.5L9,20l2.5,-5.5L17,12L11.5,9.5zM19,15l-1.25,2.75L15,19l2.75,1.25L19,23l1.25,-2.75L23,19l-2.75,-1.25L19,15z")
     }
+
+    val VolumeUp: ImageVector by lazy {
+        icon("VolumeUp", "M3,9v6h4l5,5V4L7,9H3zM16.5,12c0,-1.77 -1.02,-3.29 -2.5,-4.03v8.05c1.48,-0.73 2.5,-2.25 2.5,-4.02zM14,3.23v2.06c2.89,0.86 5,3.54 5,6.71s-2.11,5.85 -5,6.71v2.06c4.01,-0.91 7,-4.49 7,-8.77s-2.99,-7.86 -7,-8.77z")
+    }
+
+    val VolumeOff: ImageVector by lazy {
+        icon("VolumeOff", "M16.5,12c0,-1.77 -1.02,-3.29 -2.5,-4.03v2.21l2.45,2.45c0.03,-0.2 0.05,-0.41 0.05,-0.63zM19,12c0,0.94 -0.2,1.82 -0.54,2.64l1.51,1.51C20.63,14.91 21,13.5 21,12c0,-4.28 -2.99,-7.86 -7,-8.77v2.06c2.89,0.86 5,3.54 5,6.71zM4.27,3L3,4.27 7.73,9H3v6h4l5,5v-6.73l4.25,4.25c-0.67,0.52 -1.42,0.93 -2.25,1.18v2.06c1.38,-0.31 2.63,-0.95 3.69,-1.81L19.73,21 21,19.73l-9,-9L4.27,3zM12,4L9.91,6.09 12,8.18V4z")
+    }
+
+    val Apps: ImageVector by lazy {
+        icon("Apps", "M4,8h4V4H4V8zM10,20h4v-4h-4V20zM4,20h4v-4H4V20zM4,14h4v-4H4V14zM10,14h4v-4h-4V14zM16,4v4h4V4H16zM10,8h4V4h-4V8zM16,14h4v-4h-4V14zM16,20h4v-4h-4V20z")
+    }
+
+    val EditPdf: ImageVector by lazy {
+        icon("EditPdf", "M19,19H5V5h7V3H5C3.89,3 3,3.9 3,5v14c0,1.1 0.89,2 2,2h14c1.1,0 2,-0.9 2,-2v-7h-2V19zM14,3v2h3.59l-9.83,9.83l1.41,1.41L19,6.41V10h2V3H14z")
+    }
+
+    val Comment: ImageVector by lazy {
+        icon("Comment", "M20,2H4C2.9,2 2,2.9 2,4v18l4,-4h14c1.1,0 2,-0.9 2,-2V4C22,2.9 21.1,2 20,2zM20,16H5.17L4,17.17V4h16V16zM7,9h10v2H7V9zM7,6h10v2H7V6zM7,12h7v2H7V12z")
+    }
+
+    val Highlight: ImageVector by lazy {
+        icon("Highlight", "M18.5,1.15C17.97,1.15 17.46,1.34 17.07,1.73L11.26,7.55L16.91,13.2L22.73,7.39C23.51,6.61 23.51,5.35 22.73,4.56L19.89,1.73C19.5,1.34 19,1.15 18.5,1.15zM10.3,8.5L4.34,14.46C3.56,15.24 3.56,16.5 4.36,17.31C3.14,18.54 1.9,19.77 0.67,21H6.33L7.19,20.14C7.97,20.9 9.22,20.89 10,20.12L15.95,14.16L10.3,8.5z")
+    }
+
+    val Draw: ImageVector by lazy {
+        icon("Draw", "M3,17.25V21h3.75L17.81,9.94l-3.75,-3.75L3,17.25zM20.71,7.04c0.39,-0.39 0.39,-1.02 0,-1.41l-2.34,-2.34c-0.39,-0.39 -1.02,-0.39 -1.41,0l-1.83,1.83 3.75,3.75 1.83,-1.83z")
+    }
+
+    val FillSign: ImageVector by lazy {
+        icon("FillSign", "M14,2H6C4.9,2 4,2.9 4,4v16c0,1.1 0.9,2 2,2h12c1.1,0 2,-0.9 2,-2V8L14,2zM18,20H6V4h7v5h5V20zM8,16.5c0.83,0 1.5,-0.67 1.5,-1.5S8.83,13.5 8,13.5 6.5,14.17 6.5,15 7.17,16.5 8,16.5zM11,17h6v-1.5h-6V17zM8,12h9v-1.5H8V12z")
+    }
+
+    val Smartphone: ImageVector by lazy {
+        icon("Smartphone", "M17,1.01L7,1C5.9,1 5,1.9 5,3v18c0,1.1 0.9,2 2,2h10c1.1,0 2,-0.9 2,-2V3C19,1.9 18.1,1.01 17,1.01zM17,19H7V5h10V19z")
+    }
+
+    val ChevronRight: ImageVector by lazy {
+        icon("ChevronRight", "M10,6L8.59,7.41 13.17,12l-4.58,4.59L10,18l6,-6L10,6z", autoMirror = true)
+    }
+
+    val Undo: ImageVector by lazy {
+        icon("Undo", "M12.5,8c-2.65,0 -5.05,0.99 -6.9,2.6L2,7v9h9l-3.62,-3.62c1.39,-1.16 3.16,-1.88 5.12,-1.88 3.54,0 6.55,2.31 7.6,5.5l2.37,-0.78C21.08,11.03 17.15,8 12.5,8z", autoMirror = true)
+    }
+
+    val LiquidMode: ImageVector by lazy {
+        icon("LiquidMode", "M12,2.69l5.66,5.66c3.12,3.12 3.12,8.19 0,11.31c-1.56,1.56 -3.61,2.34 -5.66,2.34s-4.1,-0.78 -5.66,-2.34c-3.12,-3.12 -3.12,-8.19 0,-11.31L12,2.69zM12,5.52L7.76,9.76c-2.34,2.34 -2.34,6.14 0,8.49c1.17,1.17 2.71,1.76 4.24,1.76V5.52z")
+    }
+
+    val Spaces: ImageVector by lazy {
+        icon("Spaces", "M19,5v14H5V5H19M19,3H5C3.9,3 3,3.9 3,5v14c0,1.1 0.9,2 2,2h14c1.1,0 2,-0.9 2,-2V5C21,3.9 20.1,3 19,3zM14,17H7v-2h7V17zM17,13H7v-2h10V13zM17,9H7V7h10V9z")
+    }
+
+    val DescriptionOutlined: ImageVector by lazy {
+        icon("DescriptionOutlined", "M14,2H6C4.9,2 4,2.9 4,4v16c0,1.1 0.89,2 1.99,2H18c1.1,0 2,-0.9 2,-2V8L14,2zM18,20H6V4h7v5h5V20z")
+    }
+
+    val DescriptionFilled: ImageVector by lazy {
+        icon("DescriptionFilled", "M14,2H6C4.9,2 4,2.9 4,4v16c0,1.1 0.89,2 1.99,2H18c1.1,0 2,-0.9 2,-2V8L14,2zM13,9V3.5L18.5,9H13z")
+    }
 }

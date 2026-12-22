@@ -1,6 +1,7 @@
 package com.example.presentation.favorites
 
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,17 +22,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -43,32 +39,37 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.core.FileFormatters
 import com.example.core.PdfShareAndPrint
 import com.example.core.currentLocale
 import com.example.domain.model.PdfBookmark
 import com.example.domain.model.PdfDocumentItem
+import com.example.presentation.components.AcrobatDocumentRow
+import com.example.presentation.components.AcrobatTopBar
 import com.example.presentation.components.DeleteDocumentDialog
-import com.example.presentation.components.DocumentListCard
 import com.example.presentation.components.EmptyDocumentsIllustration
 import com.example.presentation.components.MoveToFolderDialog
 import com.example.presentation.components.RenameDocumentDialog
 import com.example.presentation.workspace.WorkspaceUiState
 import com.example.ui.icons.KrasIcons
 import com.example.ui.theme.JetBrainsMonoFamily
+import com.example.ui.theme.TileNavyBg
+import com.example.ui.theme.TileNavyFg
 import java.io.File
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FavoritesScreen(
     uiState: WorkspaceUiState,
     onOpenDocument: (Long, Int) -> Unit,
+    onOpenSettings: () -> Unit,
     onToggleFavorite: (PdfDocumentItem) -> Unit,
     onRenameDocument: (PdfDocumentItem, String) -> Unit,
     onDuplicateDocument: (PdfDocumentItem) -> Unit,
@@ -82,71 +83,66 @@ fun FavoritesScreen(
 ) {
     val context = LocalContext.current
     var selectedTab by remember { mutableIntStateOf(0) }
-    var bookmarkSearch by remember { mutableStateOf("") }
+    var searchVisible by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
     var renameTarget by remember { mutableStateOf<PdfDocumentItem?>(null) }
     var deleteTarget by remember { mutableStateOf<PdfDocumentItem?>(null) }
     var moveTarget by remember { mutableStateOf<PdfDocumentItem?>(null) }
 
-    val filteredBookmarks = remember(uiState.bookmarks, bookmarkSearch) {
-        if (bookmarkSearch.isBlank()) uiState.bookmarks
+    val filteredStarred = remember(uiState.favorites, searchQuery) {
+        if (searchQuery.isBlank()) uiState.favorites
+        else uiState.favorites.filter {
+            it.displayName.contains(searchQuery, ignoreCase = true) ||
+                it.folderName.contains(searchQuery, ignoreCase = true)
+        }
+    }
+
+    val filteredBookmarks = remember(uiState.bookmarks, searchQuery) {
+        if (searchQuery.isBlank()) uiState.bookmarks
         else uiState.bookmarks.filter {
-            it.label.contains(bookmarkSearch, ignoreCase = true) ||
-                it.note.contains(bookmarkSearch, ignoreCase = true) ||
-                it.documentName.contains(bookmarkSearch, ignoreCase = true)
+            it.label.contains(searchQuery, ignoreCase = true) ||
+                it.note.contains(searchQuery, ignoreCase = true) ||
+                it.documentName.contains(searchQuery, ignoreCase = true)
         }
     }
 
     Box(
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background),
         contentAlignment = Alignment.TopCenter
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .widthIn(max = 840.dp)
-                .padding(horizontal = 16.dp)
         ) {
-            Spacer(modifier = Modifier.height(14.dp))
-            Text(
-                text = context.getString(R.string.favorites_title),
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onBackground
+            AcrobatTopBar(
+                onSearchClick = {
+                    searchVisible = !searchVisible
+                    if (!searchVisible) searchQuery = ""
+                },
+                onSettingsClick = onOpenSettings
             )
-            Spacer(modifier = Modifier.height(12.dp))
 
-            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                SegmentedButton(
-                    selected = selectedTab == 0,
-                    onClick = { selectedTab = 0 },
-                    shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
-                    modifier = Modifier.testTag("favorites_tab_starred")
-                ) {
-                    Text(context.getString(R.string.favorites_tab_starred))
-                }
-                SegmentedButton(
-                    selected = selectedTab == 1,
-                    onClick = { selectedTab = 1 },
-                    shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
-                    modifier = Modifier.testTag("favorites_tab_bookmarks")
-                ) {
-                    Text(context.getString(R.string.favorites_tab_bookmarks))
-                }
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            if (selectedTab == 1) {
+            AnimatedVisibility(visible = searchVisible) {
                 OutlinedTextField(
-                    value = bookmarkSearch,
-                    onValueChange = { bookmarkSearch = it },
-                    placeholder = { Text(context.getString(R.string.favorites_search_bookmarks)) },
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    placeholder = {
+                        Text(
+                            context.getString(
+                                if (selectedTab == 0) R.string.home_search_placeholder
+                                else R.string.favorites_search_bookmarks
+                            )
+                        )
+                    },
                     leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
                     trailingIcon = {
-                        if (bookmarkSearch.isNotEmpty()) {
-                            IconButton(onClick = { bookmarkSearch = "" }) {
-                                Icon(Icons.Filled.Close, contentDescription = context.getString(R.string.action_clear_search))
-                            }
+                        IconButton(onClick = {
+                            if (searchQuery.isNotEmpty()) searchQuery = "" else searchVisible = false
+                        }) {
+                            Icon(Icons.Filled.Close, contentDescription = context.getString(R.string.action_clear_search))
                         }
                     },
                     singleLine = true,
@@ -158,17 +154,69 @@ fun FavoritesScreen(
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(bottom = 12.dp)
+                        .padding(horizontal = 16.dp, vertical = 4.dp)
                 )
             }
 
+            Text(
+                text = context.getString(R.string.nav_spaces),
+                style = MaterialTheme.typography.headlineMedium.copy(fontSize = 28.sp),
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onBackground,
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 12.dp)
+            )
+
+            // Underlined Acrobat-style tabs
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(24.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                val tabs = listOf(
+                    Triple(0, R.string.favorites_tab_starred, "favorites_tab_starred"),
+                    Triple(1, R.string.favorites_tab_bookmarks, "favorites_tab_bookmarks")
+                )
+                tabs.forEach { (idx, labelRes, tag) ->
+                    val active = selectedTab == idx
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier
+                            .clickable { selectedTab = idx }
+                            .testTag(tag)
+                    ) {
+                        Text(
+                            text = context.getString(labelRes),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                            color = if (active) {
+                                MaterialTheme.colorScheme.onBackground
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            }
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Box(
+                            modifier = Modifier
+                                .width(56.dp)
+                                .height(2.5.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(
+                                    if (active) MaterialTheme.colorScheme.onBackground else Color.Transparent
+                                )
+                        )
+                    }
+                }
+            }
+            HorizontalDivider(thickness = 0.7.dp, color = MaterialTheme.colorScheme.outlineVariant)
+
             LazyColumn(
                 modifier = Modifier.weight(1f),
-                contentPadding = PaddingValues(bottom = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                contentPadding = PaddingValues(bottom = 24.dp)
             ) {
                 if (selectedTab == 0) {
-                    if (uiState.favorites.isEmpty()) {
+                    if (filteredStarred.isEmpty()) {
                         item(key = "empty_starred") {
                             EmptyDocumentsIllustration(
                                 title = context.getString(R.string.favorites_tab_starred),
@@ -176,8 +224,8 @@ fun FavoritesScreen(
                             )
                         }
                     } else {
-                        items(uiState.favorites, key = { "fav_${it.id}" }) { doc ->
-                            DocumentListCard(
+                        items(filteredStarred, key = { "fav_${it.id}" }) { doc ->
+                            AcrobatDocumentRow(
                                 document = doc,
                                 onClick = { onOpenDocument(doc.id, doc.lastReadPage) },
                                 onToggleFavorite = { onToggleFavorite(doc) },
@@ -210,7 +258,7 @@ fun FavoritesScreen(
                         }
                     } else {
                         items(filteredBookmarks, key = { "bm_${it.id}" }) { bookmark ->
-                            BookmarkRowCard(
+                            BookmarkRowItem(
                                 bookmark = bookmark,
                                 onClick = { onOpenDocument(bookmark.documentId, bookmark.pageIndex) },
                                 onDelete = { onDeleteBookmark(bookmark.id) }
@@ -258,39 +306,35 @@ fun FavoritesScreen(
 }
 
 @Composable
-private fun BookmarkRowCard(
+private fun BookmarkRowItem(
     bookmark: PdfBookmark,
     onClick: () -> Unit,
     onDelete: () -> Unit
 ) {
     val context = LocalContext.current
     val activeLocale = remember(context) { context.currentLocale() }
-    Card(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(MaterialTheme.shapes.medium)
-            .clickable(onClick = onClick),
-        shape = MaterialTheme.shapes.medium,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+            .clickable(onClick = onClick)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
+                .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Surface(
-                shape = RoundedCornerShape(10.dp),
-                color = MaterialTheme.colorScheme.primaryContainer,
+                shape = RoundedCornerShape(12.dp),
+                color = TileNavyBg,
                 modifier = Modifier.size(44.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = KrasIcons.Bookmark,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(22.dp)
+                        tint = TileNavyFg,
+                        modifier = Modifier.size(21.dp)
                     )
                 }
             }
@@ -299,7 +343,8 @@ private fun BookmarkRowCard(
                 Text(
                     text = bookmark.label,
                     style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onBackground,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -323,7 +368,7 @@ private fun BookmarkRowCard(
                     )
                 }
                 if (bookmark.note.isNotBlank()) {
-                    Spacer(modifier = Modifier.height(4.dp))
+                    Spacer(modifier = Modifier.height(3.dp))
                     Text(
                         text = bookmark.note,
                         style = MaterialTheme.typography.bodySmall,
@@ -347,5 +392,10 @@ private fun BookmarkRowCard(
                 )
             }
         }
+        HorizontalDivider(
+            modifier = Modifier.padding(start = 72.dp, end = 16.dp),
+            thickness = 0.6.dp,
+            color = MaterialTheme.colorScheme.outlineVariant
+        )
     }
 }

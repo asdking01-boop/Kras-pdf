@@ -273,6 +273,55 @@ class DocumentRepository(
         )
     }
 
+    suspend fun saveAnnotatedDocument(
+        source: PdfDocumentItem,
+        annotations: List<com.example.domain.model.PageAnnotation>,
+        password: String? = null,
+        saveAsCopy: Boolean = false
+    ): Result<PdfDocumentItem> = withContext(Dispatchers.IO) {
+        val srcFile = File(source.localPath)
+        if (!srcFile.exists()) return@withContext Result.failure(IllegalStateException("Source PDF missing"))
+        if (saveAsCopy) {
+            val targetFile = allocateUniqueFile("${stripPdfExt(source.displayName)}_annotated.pdf")
+            return@withContext pdfEngine.applyAnnotationsToPdf(srcFile, targetFile, annotations, password)
+                .mapCatching { file -> registerManagedFile(file, folderName = source.folderName) }
+        }
+        val tempFile = File(documentsDir, ".tmp_annot_${System.nanoTime()}.pdf")
+        pdfEngine.applyAnnotationsToPdf(srcFile, tempFile, annotations, password).mapCatching { written ->
+            pdfEngine.evictFileCache(srcFile.absolutePath)
+            ThumbnailCache.evict(source.thumbnailPath)
+            source.thumbnailPath?.let { File(it).delete() }
+            if (!written.renameTo(srcFile)) {
+                written.copyTo(srcFile, overwrite = true)
+                written.delete()
+            }
+            val updated = source.copy(
+                fileSizeBytes = srcFile.length(),
+                lastModified = srcFile.lastModified(),
+                thumbnailPath = null
+            )
+            documentDao.update(
+                DocumentEntity(
+                    id = updated.id,
+                    displayName = updated.displayName,
+                    localPath = updated.localPath,
+                    folderName = updated.folderName,
+                    pageCount = updated.pageCount,
+                    fileSizeBytes = updated.fileSizeBytes,
+                    lastModified = updated.lastModified,
+                    lastOpenedAt = System.currentTimeMillis(),
+                    lastReadPage = updated.lastReadPage,
+                    isFavorite = updated.isFavorite,
+                    isPasswordProtected = updated.isPasswordProtected,
+                    thumbnailPath = null
+                )
+            )
+            updated
+        }.onFailure {
+            tempFile.delete()
+        }
+    }
+
     suspend fun renameDocument(document: PdfDocumentItem, newRawName: String): Result<Unit> =
         withContext(Dispatchers.IO) {
             runCatching {
