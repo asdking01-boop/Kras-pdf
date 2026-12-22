@@ -77,6 +77,9 @@ interface DocumentDao {
     @Query("SELECT * FROM documents WHERE localPath = :path LIMIT 1")
     suspend fun getByPath(path: String): DocumentEntity?
 
+    @Query("SELECT * FROM documents WHERE displayName = :displayName AND fileSizeBytes = :sizeBytes LIMIT 1")
+    suspend fun getByNameAndSize(displayName: String, sizeBytes: Long): DocumentEntity?
+
     @Query("SELECT COUNT(*) FROM documents")
     suspend fun getCount(): Int
 
@@ -100,6 +103,12 @@ interface DocumentDao {
 
     @Query("UPDATE documents SET thumbnailPath = :thumbnailPath WHERE id = :id")
     suspend fun updateThumbnail(id: Long, thumbnailPath: String?)
+
+    @Query("UPDATE documents SET thumbnailPath = NULL")
+    suspend fun clearAllThumbnails()
+
+    @Query("UPDATE documents SET folderName = :targetFolder WHERE folderName = :sourceFolder")
+    suspend fun moveDocumentsBetweenFolders(sourceFolder: String, targetFolder: String)
 
     @Query("DELETE FROM documents WHERE id = :id")
     suspend fun deleteById(id: Long)

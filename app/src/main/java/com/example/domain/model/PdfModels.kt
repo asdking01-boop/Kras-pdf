@@ -39,13 +39,26 @@ enum class PageSizePreset(val label: String, val widthPts: Float, val heightPts:
     LEGAL("Legal", 612f, 1008f)
 }
 
+enum class ReadingColorFilter {
+    NORMAL,
+    SEPIA,
+    NIGHT
+}
+
+enum class CompressionLevel(val jpegQuality: Float, val maxImageDimension: Int) {
+    LIGHT(0.82f, 1800),
+    BALANCED(0.65f, 1300),
+    MAXIMUM(0.45f, 960)
+}
+
 data class UserPreferences(
     val theme: ThemePreference = ThemePreference.SYSTEM,
     val language: LanguagePreference = LanguagePreference.SYSTEM,
     val defaultViewMode: ReaderViewMode = ReaderViewMode.CONTINUOUS,
     val defaultZoom: ZoomPreference = ZoomPreference.FIT_WIDTH,
     val layoutMode: LayoutMode = LayoutMode.LIST,
-    val keepScreenOn: Boolean = false
+    val keepScreenOn: Boolean = false,
+    val readingFilter: ReadingColorFilter = ReadingColorFilter.NORMAL
 )
 
 data class PdfDocumentItem(
@@ -90,6 +103,16 @@ data class PdfMetadataInfo(
     val isEncrypted: Boolean,
     val lastModified: Long
 )
+
+data class PdfCompressionOutcome(
+    val document: PdfDocumentItem,
+    val originalBytes: Long,
+    val compressedBytes: Long
+) {
+    val savedPercent: Int
+        get() = if (originalBytes <= 0L) 0
+        else (((originalBytes - compressedBytes) * 100L) / originalBytes).toInt().coerceAtLeast(0)
+}
 
 data class StorageOverview(
     val documentCount: Int = 0,

@@ -5,28 +5,20 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Sort
-import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.DriveFileMove
-import androidx.compose.material.icons.filled.GridView
-import androidx.compose.material.icons.filled.MergeType
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -44,6 +36,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -66,6 +59,7 @@ import com.example.presentation.components.EmptyDocumentsIllustration
 import com.example.presentation.components.MoveToFolderDialog
 import com.example.presentation.components.RenameDocumentDialog
 import com.example.presentation.workspace.WorkspaceUiState
+import com.example.ui.icons.KrasIcons
 import java.io.File
 
 @Composable
@@ -73,22 +67,27 @@ fun FilesScreen(
     uiState: WorkspaceUiState,
     onOpenDocument: (Long, Int) -> Unit,
     onImportPdf: () -> Unit,
+    onSelectFolderFilter: (String?) -> Unit,
     onToggleLayout: (LayoutMode) -> Unit,
     onToggleFavorite: (PdfDocumentItem) -> Unit,
     onRenameDocument: (PdfDocumentItem, String) -> Unit,
     onDuplicateDocument: (PdfDocumentItem) -> Unit,
     onMoveDocument: (Long, String) -> Unit,
+    onExportDocument: (PdfDocumentItem) -> Unit,
     onDeleteDocument: (PdfDocumentItem) -> Unit,
     onCreateFolder: (String) -> Unit,
+    onDeleteFolder: (String) -> Unit,
     onBatchDelete: (List<PdfDocumentItem>) -> Unit,
     onBatchFavorite: (List<PdfDocumentItem>, Boolean) -> Unit,
     onBatchMove: (List<PdfDocumentItem>, String) -> Unit,
     onBatchMerge: (List<PdfDocumentItem>, String) -> Unit,
+    onRequestThumbnail: (PdfDocumentItem) -> Unit,
+    onShareOrPrintError: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     var searchQuery by remember { mutableStateOf("") }
-    var selectedFolder by remember { mutableStateOf<String?>(null) }
+    val selectedFolder = uiState.activeFolderFilter
     var sortOption by remember { mutableStateOf(SortOption.DATE) }
     var sortMenuOpen by remember { mutableStateOf(false) }
 
@@ -96,6 +95,7 @@ fun FilesScreen(
     val selectionMode = selectedIds.isNotEmpty()
 
     var showNewFolderDialog by remember { mutableStateOf(false) }
+    var deleteFolderTarget by remember { mutableStateOf<String?>(null) }
     var showBatchDeleteDialog by remember { mutableStateOf(false) }
     var showBatchMoveDialog by remember { mutableStateOf(false) }
 
@@ -122,6 +122,17 @@ fun FilesScreen(
             }
     }
 
+    // Automatically prune stale selection IDs if documents are deleted or filtered out
+    LaunchedEffect(displayedDocs) {
+        if (selectedIds.isNotEmpty()) {
+            val validIds = displayedDocs.map { it.id }.toSet()
+            val pruned = selectedIds.intersect(validIds)
+            if (pruned.size != selectedIds.size) {
+                selectedIds = pruned
+            }
+        }
+    }
+
     val isGrid = uiState.preferences.layoutMode == LayoutMode.GRID
 
     Box(
@@ -133,7 +144,6 @@ fun FilesScreen(
                 .fillMaxSize()
                 .widthIn(max = 840.dp)
         ) {
-            // Top bar or multi-select contextual action bar
             if (selectionMode) {
                 Surface(
                     color = MaterialTheme.colorScheme.primaryContainer,
@@ -169,22 +179,24 @@ fun FilesScreen(
                                     }
                                 }
                             ) {
-                                Icon(Icons.Filled.SelectAll, contentDescription = context.getString(R.string.action_select_all))
+                                Icon(KrasIcons.SelectAll, contentDescription = context.getString(R.string.action_select_all))
                             }
                             if (selectedIds.size >= 2) {
                                 IconButton(
                                     onClick = {
-                                        val docs = displayedDocs.filter { it.id in selectedIds }
-                                        onBatchMerge(docs, "Merged_${System.currentTimeMillis() % 10000}")
+                                        val docs = uiState.documents.filter { it.id in selectedIds && !it.isPasswordProtected }
+                                        if (docs.size >= 2) {
+                                            onBatchMerge(docs, "Merged_${System.currentTimeMillis() % 10000}")
+                                        }
                                         selectedIds = emptySet()
                                     }
                                 ) {
-                                    Icon(Icons.Filled.MergeType, contentDescription = context.getString(R.string.action_merge_pdf))
+                                    Icon(KrasIcons.MergeType, contentDescription = context.getString(R.string.action_merge_pdf))
                                 }
                             }
                             IconButton(
                                 onClick = {
-                                    val docs = displayedDocs.filter { it.id in selectedIds }
+                                    val docs = uiState.documents.filter { it.id in selectedIds }
                                     onBatchFavorite(docs, true)
                                     selectedIds = emptySet()
                                 }
@@ -192,7 +204,7 @@ fun FilesScreen(
                                 Icon(Icons.Filled.Star, contentDescription = context.getString(R.string.action_favorite))
                             }
                             IconButton(onClick = { showBatchMoveDialog = true }) {
-                                Icon(Icons.Filled.DriveFileMove, contentDescription = context.getString(R.string.action_move_folder))
+                                Icon(KrasIcons.DriveFileMove, contentDescription = context.getString(R.string.action_move_folder))
                             }
                             IconButton(onClick = { showBatchDeleteDialog = true }) {
                                 Icon(
@@ -224,7 +236,7 @@ fun FilesScreen(
                             modifier = Modifier.testTag("files_new_folder_btn")
                         ) {
                             Icon(
-                                Icons.Filled.CreateNewFolder,
+                                KrasIcons.CreateNewFolder,
                                 contentDescription = context.getString(R.string.action_add_folder)
                             )
                         }
@@ -234,7 +246,7 @@ fun FilesScreen(
                                 modifier = Modifier.testTag("files_sort_btn")
                             ) {
                                 Icon(
-                                    Icons.AutoMirrored.Filled.Sort,
+                                    KrasIcons.Sort,
                                     contentDescription = context.getString(R.string.files_sort_by)
                                 )
                             }
@@ -258,7 +270,7 @@ fun FilesScreen(
                             modifier = Modifier.testTag("files_layout_btn")
                         ) {
                             Icon(
-                                imageVector = if (isGrid) Icons.AutoMirrored.Filled.ViewList else Icons.Filled.GridView,
+                                imageVector = if (isGrid) KrasIcons.ViewList else KrasIcons.GridView,
                                 contentDescription = context.getString(
                                     if (isGrid) R.string.action_list_view else R.string.action_grid_view
                                 )
@@ -268,7 +280,6 @@ fun FilesScreen(
                 }
             }
 
-            // Search bar
             OutlinedTextField(
                 value = searchQuery,
                 onValueChange = { searchQuery = it },
@@ -294,7 +305,7 @@ fun FilesScreen(
                     .testTag("files_search_input")
             )
 
-            // Folder filter chips
+            // Folder filter chips (with delete icon on active custom folders)
             LazyRow(
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -302,20 +313,35 @@ fun FilesScreen(
                 item(key = "folder_all") {
                     FilterChip(
                         selected = selectedFolder == null,
-                        onClick = { selectedFolder = null },
+                        onClick = { onSelectFolderFilter(null) },
                         label = { Text(context.getString(R.string.files_all_folders)) }
                     )
                 }
                 items(folderNames, key = { "folder_$it" }) { folder ->
+                    val isSelected = selectedFolder == folder
+                    val canDelete = isSelected && !folder.equals("General", ignoreCase = true)
                     FilterChip(
-                        selected = selectedFolder == folder,
-                        onClick = { selectedFolder = if (selectedFolder == folder) null else folder },
-                        label = { Text(folder) }
+                        selected = isSelected,
+                        onClick = { onSelectFolderFilter(if (isSelected) null else folder) },
+                        label = { Text(folder) },
+                        trailingIcon = if (canDelete) {
+                            {
+                                IconButton(
+                                    onClick = { deleteFolderTarget = folder },
+                                    modifier = Modifier.size(18.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Close,
+                                        contentDescription = context.getString(R.string.action_delete_folder),
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                }
+                            }
+                        } else null
                     )
                 }
             }
 
-            // File list / grid
             LazyColumn(
                 modifier = Modifier.weight(1f),
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 92.dp),
@@ -344,21 +370,29 @@ fun FilesScreen(
                                     onOpenDocument(doc.id, doc.lastReadPage)
                                 }
                             },
-                            onLongClick = {
-                                selectedIds = selectedIds + doc.id
-                            },
+                            onLongClick = { selectedIds = selectedIds + doc.id },
                             onToggleFavorite = { onToggleFavorite(doc) },
                             onRename = { renameTarget = doc },
                             onDuplicate = { onDuplicateDocument(doc) },
                             onMoveFolder = { moveTarget = doc },
-                            onShare = { PdfShareAndPrint.sharePdf(context, File(doc.localPath), doc.displayName) },
-                            onPrint = { PdfShareAndPrint.printPdf(context, File(doc.localPath), doc.displayName) },
-                            onDelete = { deleteTarget = doc }
+                            onExportDevice = { onExportDocument(doc) },
+                            onShare = {
+                                if (!PdfShareAndPrint.sharePdf(context, File(doc.localPath), doc.displayName)) {
+                                    onShareOrPrintError()
+                                }
+                            },
+                            onPrint = {
+                                if (!PdfShareAndPrint.printPdf(context, File(doc.localPath), doc.displayName)) {
+                                    onShareOrPrintError()
+                                }
+                            },
+                            onDelete = { deleteTarget = doc },
+                            onRequestThumbnail = onRequestThumbnail
                         )
                     }
                 } else {
                     val rows = displayedDocs.chunked(2)
-                    items(rows, key = { "file_grid_${it.first().id}" }) { rowDocs ->
+                    items(rows, key = { row -> "file_grid_${row.joinToString("_") { it.id.toString() }}" }) { rowDocs ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -381,13 +415,23 @@ fun FilesScreen(
                                     onRename = { renameTarget = doc },
                                     onDuplicate = { onDuplicateDocument(doc) },
                                     onMoveFolder = { moveTarget = doc },
-                                    onShare = { PdfShareAndPrint.sharePdf(context, File(doc.localPath), doc.displayName) },
-                                    onPrint = { PdfShareAndPrint.printPdf(context, File(doc.localPath), doc.displayName) },
+                                    onExportDevice = { onExportDocument(doc) },
+                                    onShare = {
+                                        if (!PdfShareAndPrint.sharePdf(context, File(doc.localPath), doc.displayName)) {
+                                            onShareOrPrintError()
+                                        }
+                                    },
+                                    onPrint = {
+                                        if (!PdfShareAndPrint.printPdf(context, File(doc.localPath), doc.displayName)) {
+                                            onShareOrPrintError()
+                                        }
+                                    },
                                     onDelete = { deleteTarget = doc },
+                                    onRequestThumbnail = onRequestThumbnail,
                                     modifier = Modifier.weight(1f)
                                 )
                             }
-                            if (rowDocs.size == 1) Spacer(modifier = Modifier.weight(1f))
+                            if (rowDocs.size == 1) androidx.compose.foundation.layout.Spacer(modifier = Modifier.weight(1f))
                         }
                     }
                 }
@@ -442,6 +486,30 @@ fun FilesScreen(
         )
     }
 
+    deleteFolderTarget?.let { folderToDelete ->
+        AlertDialog(
+            onDismissRequest = { deleteFolderTarget = null },
+            title = { Text(context.getString(R.string.files_delete_folder_title)) },
+            text = { Text(context.getString(R.string.files_delete_folder_message, folderToDelete)) },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onDeleteFolder(folderToDelete)
+                        deleteFolderTarget = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                ) {
+                    Text(context.getString(R.string.action_delete))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteFolderTarget = null }) {
+                    Text(context.getString(R.string.action_cancel))
+                }
+            }
+        )
+    }
+
     if (showBatchDeleteDialog) {
         AlertDialog(
             onDismissRequest = { showBatchDeleteDialog = false },
@@ -450,7 +518,7 @@ fun FilesScreen(
             confirmButton = {
                 Button(
                     onClick = {
-                        val docs = displayedDocs.filter { it.id in selectedIds }
+                        val docs = uiState.documents.filter { it.id in selectedIds }
                         onBatchDelete(docs)
                         selectedIds = emptySet()
                         showBatchDeleteDialog = false
@@ -474,7 +542,7 @@ fun FilesScreen(
             currentFolder = "",
             onDismiss = { showBatchMoveDialog = false },
             onSelectFolder = { folder ->
-                val docs = displayedDocs.filter { it.id in selectedIds }
+                val docs = uiState.documents.filter { it.id in selectedIds }
                 onBatchMove(docs, folder)
                 selectedIds = emptySet()
                 showBatchMoveDialog = false

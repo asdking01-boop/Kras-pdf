@@ -105,13 +105,26 @@
     <string name="tool_delete_pages_desc">Remove unwanted pages from a document and export a clean copy.</string>
     <string name="tool_pdf_to_text_title">Extract Text from PDF</string>
     <string name="tool_pdf_to_text_desc">Extract readable text from text-based PDFs to copy or share.</string>
+    <string name="tool_compress_title">Compress PDF</string>
+    <string name="tool_compress_desc">Optimize embedded images to shrink PDF file size quickly on-device.</string>
+    <string name="tool_protect_title">Protect PDF with Password</string>
+    <string name="tool_protect_desc">Encrypt a PDF with 128-bit password protection locally.</string>
+    <string name="tool_unlock_title">Unlock / Remove Password</string>
+    <string name="tool_unlock_desc">Save a permanently unlocked copy of a password-protected PDF.</string>
+    <string name="tool_watermark_title">Watermark &amp; Page Numbers</string>
+    <string name="tool_watermark_desc">Stamp custom Arabic or English watermarks and page numbers across all pages.</string>
+    <string name="tool_reorder_title">Reorder Pages</string>
+    <string name="tool_reorder_desc">Rearrange or reverse page order and export a clean PDF.</string>
+    <string name="tool_pdf_to_images_title">PDF to Images</string>
+    <string name="tool_pdf_to_images_desc">Render selected pages as crisp JPEG images to share or save.</string>
 
-    <string name="tool_roadmap_card_title">Phases 2–5 Modules</string>
-    <string name="tool_roadmap_card_desc">Annotation &amp; Editor Suite (Phase 2), Password Encryption &amp; Compression (Phase 3), CameraX Scanner, ML Kit Arabic/English OCR &amp; Signatures (Phase 4), and Secure AI Document Assistant (Phase 5).</string>
+    <string name="tools_section_security">Security &amp; Optimization</string>
+    <string name="tool_roadmap_card_title">Fast Local Engine</string>
+    <string name="tool_roadmap_card_desc">All PDF viewing, compression, encryption, watermarking, and conversion run 100% locally on your device with zero cloud uploads.</string>
 
     <!-- Tool Dialogs -->
     <string name="create_pdf_doc_title_label">Document Title / File Name</string>
-    <string name="create_pdf_body_label">Document Content (leave blank for empty page)</string>
+    <string name="create_pdf_body_label">Document Content (supports Arabic &amp; English; leave blank for empty page)</string>
     <string name="create_pdf_page_size">Page Size</string>
     <string name="create_pdf_orientation">Orientation</string>
     <string name="orientation_portrait">Portrait</string>
@@ -124,7 +137,26 @@
     <string name="rotate_all_pages">All Pages</string>
     <string name="rotate_single_page">Single Page</string>
     <string name="delete_pages_hint">Pages to remove (e.g. 2, 4)</string>
-    <string name="pdf_to_text_empty">No selectable text layer was detected in this document. It may be a scanned image PDF (OCR coming in Phase 4).</string>
+    <string name="pdf_to_text_empty">No selectable text layer was detected in this document. It may be a scanned image PDF.</string>
+    <string name="compress_level_label">Compression Preset</string>
+    <string name="compress_level_light">Light (High Quality)</string>
+    <string name="compress_level_balanced">Balanced</string>
+    <string name="compress_level_max">Maximum</string>
+    <string name="protect_password_label">New password</string>
+    <string name="protect_password_confirm">Confirm password</string>
+    <string name="protect_password_mismatch">Passwords do not match.</string>
+    <string name="unlock_password_label">Current password</string>
+    <string name="watermark_text_label">Watermark text (optional)</string>
+    <string name="watermark_opacity_label">Opacity: %1$d%%</string>
+    <string name="watermark_page_numbers">Add page numbers (1 / N)</string>
+    <string name="reorder_reverse_btn">Reverse Order</string>
+    <string name="reorder_hint">Use arrows to change page order:</string>
+    <string name="pdf_to_images_range_hint">Pages to export (e.g. 1-3 or leave empty for all)</string>
+    <string name="tools_no_eligible_docs">No compatible PDF documents available for this tool yet.</string>
+    <string name="action_export_device">Save Copy to Device</string>
+    <string name="action_delete_folder">Delete folder</string>
+    <string name="files_delete_folder_title">Delete Folder?</string>
+    <string name="files_delete_folder_message">Documents inside \"%1$s\" will be moved safely to General.</string>
 
     <!-- Reader Screen -->
     <string name="reader_page_indicator">%1$d / %2$d</string>
@@ -136,13 +168,20 @@
     <string name="reader_zoom_out">Zoom out</string>
     <string name="reader_rotate">Rotate view</string>
     <string name="reader_search_hint">Search inside PDF…</string>
-    <string name="reader_search_matches">%1$d pages match</string>
+    <string name="reader_search_matches">%1$d / %2$d matching pages</string>
     <string name="reader_search_no_match">No text matches found</string>
     <string name="reader_bookmark_add">Add Bookmark</string>
+    <string name="reader_bookmarks_list">Bookmarks</string>
     <string name="reader_bookmark_label_hint">Bookmark title</string>
     <string name="reader_bookmark_note_hint">Optional note</string>
     <string name="reader_copy_page_text">Page Text</string>
     <string name="reader_go_to_page">Go to Page</string>
+    <string name="reader_go_to_page_hint">Page number (1–%1$d)</string>
+    <string name="reader_pages_grid">Pages Overview</string>
+    <string name="reader_filter_normal">Normal</string>
+    <string name="reader_filter_sepia">Sepia</string>
+    <string name="reader_filter_night">Night Mode</string>
+    <string name="reader_reading_mode">Reading Mode</string>
     <string name="reader_password_required">Password Protected PDF</string>
     <string name="reader_password_desc">Enter the document password to unlock and view this file locally. Passwords are never saved.</string>
     <string name="reader_password_hint">Document password</string>
@@ -155,6 +194,9 @@
     <string name="reader_info_pdf_title">PDF Title</string>
     <string name="reader_info_version">PDF Version</string>
     <string name="reader_info_unknown">Not specified</string>
+    <string name="reader_info_loading">Loading details…</string>
+    <string name="reader_no_doc_bookmarks">No bookmarks in this document yet.</string>
+    <string name="reader_progress_badge">%1$d%% read</string>
 
     <!-- Settings Screen -->
     <string name="settings_title">Settings</string>
@@ -169,14 +211,15 @@
     <string name="settings_reading">Reading Preferences</string>
     <string name="settings_default_view">Default Viewing Mode</string>
     <string name="settings_default_zoom">Default Zoom</string>
+    <string name="settings_reading_filter">Default Reading Filter</string>
     <string name="settings_keep_screen_on">Keep screen awake while reading</string>
     <string name="settings_storage">Storage &amp; Cache</string>
     <string name="settings_clear_cache">Clear Thumbnail &amp; Temp Cache</string>
     <string name="settings_cache_cleared">Temporary cache cleared</string>
     <string name="settings_privacy_about">Privacy &amp; About KRAS PDF</string>
     <string name="settings_privacy_statement">Local-first architecture: All PDF reading, indexing, and document tools run 100% on your device with zero unauthorized uploads.</string>
-    <string name="settings_engine_statement">PDF Engine: Android PdfRenderer + Apache PDFBox-Android (Apache License 2.0).</string>
-    <string name="settings_version">Version 1.0.0 (Phase 1 Foundation)</string>
+    <string name="settings_engine_statement">PDF Engine: Android PdfRenderer + Native PdfDocument + Apache PDFBox-Android (Apache 2.0).</string>
+    <string name="settings_version">Version 1.1.0 (Optimized Studio)</string>
 
     <!-- Error & Status Messages -->
     <string name="error_file_not_found">File could not be found or access permission was revoked.</string>
@@ -186,9 +229,13 @@
     <string name="error_operation_failed">Operation failed: %1$s</string>
     <string name="error_invalid_page_range">Please enter a valid page range within 1–%1$d.</string>
     <string name="error_cannot_delete_all_pages">A PDF must retain at least 1 page.</string>
+    <string name="error_share_or_print">Unable to open share or print service on this device.</string>
     <string name="msg_imported_success">Imported \"%1$s\"</string>
     <string name="msg_created_success">Created \"%1$s\"</string>
     <string name="msg_saved_success">Saved \"%1$s\"</string>
+    <string name="msg_exported_success">Exported copy to device</string>
+    <string name="msg_compressed_success">Compressed: %1$s → %2$s (-%3$d%%)</string>
+    <string name="msg_images_exported">Exported %1$d page image(s)</string>
     <string name="msg_copied_clipboard">Copied text to clipboard</string>
     <string name="msg_bookmark_saved">Bookmark saved for page %1$d</string>
 </resources>

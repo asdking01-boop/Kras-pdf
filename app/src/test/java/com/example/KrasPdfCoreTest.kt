@@ -1,9 +1,13 @@
 package com.example
 
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.res.Configuration
 import androidx.test.core.app.ApplicationProvider
 import com.example.core.FileFormatters
+import com.example.core.LocalizedContextWrapper
+import com.example.core.findActivity
+import com.example.domain.model.CompressionLevel
 import com.example.domain.model.PageSizePreset
 import com.example.pdf.PdfEngine
 import com.example.pdf.PdfInspectionResult
@@ -15,6 +19,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.io.File
@@ -25,7 +30,7 @@ import java.util.Locale
 class KrasPdfCoreTest {
 
     @Test
-    fun `file formatters handle sizes names and page ranges accurately`() {
+    fun `file formatters handle sizes names and english or arabic page ranges accurately`() {
         assertEquals("0 B", FileFormatters.formatFileSize(0))
         assertEquals("512 B", FileFormatters.formatFileSize(512))
         assertEquals("1.0 KB", FileFormatters.formatFileSize(1024))
@@ -35,6 +40,10 @@ class KrasPdfCoreTest {
         assertEquals("Already.pdf", FileFormatters.sanitizePdfFileName("Already.pdf"))
 
         assertEquals(listOf(0, 1, 2, 4), FileFormatters.parsePageRange("1-3, 5", totalPages = 6))
+        // Arabic-Indic numerals & Arabic comma
+        assertEquals(listOf(0, 1, 2, 4), FileFormatters.parsePageRange("١-٣، ٥", totalPages = 6))
+        assertEquals("24", FileFormatters.normalizeDigits("٢٤"))
+
         assertNull(FileFormatters.parsePageRange("0-2", totalPages = 6))
         assertNull(FileFormatters.parsePageRange("1-8", totalPages = 6))
         assertNull(FileFormatters.parsePageRange("4-2", totalPages = 6))
@@ -42,20 +51,28 @@ class KrasPdfCoreTest {
     }
 
     @Test
-    fun `english and arabic localized resources resolve properly`() {
+    fun `english and arabic localized resources resolve properly and preserve activity chain`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         assertEquals("KRAS PDF", context.getString(R.string.app_name))
 
         val arConfig = Configuration(context.resources.configuration)
-        arConfig.setLocale(Locale("ar"))
-        val arContext = context.createConfigurationContext(arConfig)
-        assertEquals("الرئيسية", arContext.getString(R.string.nav_home))
-        assertEquals("الملفات", arContext.getString(R.string.nav_files))
-        assertEquals("الإعدادات", arContext.getString(R.string.nav_settings))
+        arConfig.setLocale(Locale.forLanguageTag("ar"))
+        val arConfigContext = context.createConfigurationContext(arConfig)
+
+        val wrapped = LocalizedContextWrapper(context, arConfigContext)
+        assertEquals("الرئيسية", wrapped.getString(R.string.nav_home))
+        assertEquals("الملفات", wrapped.getString(R.string.nav_files))
+        assertEquals("الإعدادات", wrapped.getString(R.string.nav_settings))
+
+        // Verify findActivity unwraps LocalizedContextWrapper around an Activity
+        val activity = Robolectric.buildActivity(MainActivity::class.java).get()
+        val wrappedActivity = LocalizedContextWrapper(activity, arConfigContext)
+        assertEquals(activity, wrappedActivity.findActivity())
+        assertEquals(activity, ContextWrapper(wrappedActivity).findActivity())
     }
 
     @Test
-    fun `pdf engine creates inspects searches merges splits rotates and deletes pages`() = runTest {
+    fun `pdf engine creates inspects searches merges splits rotates reorders deletes compresses protects unlocks and watermarks`() = runTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val engine = PdfEngine(context)
         val tmpDir = File(context.cacheDir, "unit_test_pdfs").apply {
@@ -68,7 +85,14 @@ class KrasPdfCoreTest {
         val merged = File(tmpDir, "merged.pdf")
         val extracted = File(tmpDir, "extracted.pdf")
         val rotated = File(tmpDir, "rotated.pdf")
+        val negRotated = File(tmpDir, "neg_rotated.pdf")
+        val reordered = File(tmpDir, "reordered.pdf")
         val deleted = File(tmpDir, "deleted.pdf")
+        val compressed = File(tmpDir, "compressed.pdf")
+        val protectedPdf = File(tmpDir, "protected.pdf")
+        val unlockedPdf = File(tmpDir, "unlocked.pdf")
+        val watermarked = File(tmpDir, "watermarked.pdf")
+        val arabicPdf = File(tmpDir, "arabic.pdf")
 
         // Create two real PDFs
         assertTrue(
@@ -90,6 +114,18 @@ class KrasPdfCoreTest {
             ).isSuccess
         )
 
+        // Arabic text PDF creation succeeds cleanly without throwing
+        assertTrue(
+            engine.createTextOrBlankPdf(
+                outputFile = arabicPdf,
+                title = "مستند تجريبي",
+                bodyText = "مرحباً بك في تطبيق KRAS PDF السريع والخفيف.",
+                pageSize = PageSizePreset.A4,
+                landscape = false
+            ).isSuccess
+        )
+        assertTrue(arabicPdf.exists() && arabicPdf.length() > 0L)
+
         // Inspect & extract text
         val inspect1 = engine.inspectPdf(doc1)
         assertTrue(inspect1 is PdfInspectionResult.Success)
@@ -104,24 +140,73 @@ class KrasPdfCoreTest {
         val mergedInspect = engine.inspectPdf(merged) as PdfInspectionResult.Success
         assertEquals(2, mergedInspect.pageCount)
 
-        // Search inside merged PDF
+        // Search inside merged PDF + cached multi-page text extraction
         val searchHits = engine.searchInPdf(merged, "beta").getOrThrow()
         assertEquals(listOf(1), searchHits)
+        val pagesText = engine.extractAllPagesText(merged).getOrThrow()
+        assertEquals(2, pagesText.size)
+        assertTrue(pagesText[0].contains("alpha", ignoreCase = true))
+        assertTrue(pagesText[1].contains("beta", ignoreCase = true))
+
+        // Reorder pages (reverse: page 2 first, page 1 second)
+        assertTrue(engine.reorderPages(merged, listOf(1, 0), reordered).isSuccess)
+        val reorderedText = engine.extractAllPagesText(reordered).getOrThrow()
+        assertTrue(reorderedText[0].contains("beta", ignoreCase = true))
+        assertTrue(reorderedText[1].contains("alpha", ignoreCase = true))
 
         // Extract page 2 (index 1)
         assertTrue(engine.extractPages(merged, listOf(1), extracted).isSuccess)
         assertEquals(1, (engine.inspectPdf(extracted) as PdfInspectionResult.Success).pageCount)
 
-        // Rotate page 1 by 90 degrees
+        // Rotate page 1 by +90 and -90 (negative modulo must produce 270, never -90)
         assertTrue(engine.rotatePdf(merged, 90, 0, rotated).isSuccess)
         PDDocument.load(rotated).use { pd ->
             assertEquals(90, pd.getPage(0).rotation)
             assertEquals(0, pd.getPage(1).rotation)
         }
+        assertTrue(engine.rotatePdf(merged, -90, 0, negRotated).isSuccess)
+        PDDocument.load(negRotated).use { pd ->
+            assertEquals(270, pd.getPage(0).rotation)
+        }
 
         // Delete page 1 from 2-page merged PDF -> 1 page left
         assertTrue(engine.deletePages(merged, setOf(0), deleted).isSuccess)
         assertEquals(1, (engine.inspectPdf(deleted) as PdfInspectionResult.Success).pageCount)
+
+        // Compress PDF (never grows beyond original size)
+        val compressStats = engine.compressPdf(merged, compressed, CompressionLevel.BALANCED).getOrThrow()
+        assertTrue(compressStats.second <= compressStats.first)
+        assertEquals(2, (engine.inspectPdf(compressed) as PdfInspectionResult.Success).pageCount)
+
+        // Protect with password & verify lock/wrong-password/unlock flow
+        assertTrue(engine.protectPdf(merged, protectedPdf, "kras2026").isSuccess)
+        assertTrue(engine.inspectPdf(protectedPdf) is PdfInspectionResult.PasswordRequired)
+        assertTrue(engine.inspectPdf(protectedPdf, "wrongpass") is PdfInspectionResult.WrongPassword)
+        val unlockedInspect = engine.inspectPdf(protectedPdf, "kras2026")
+        assertTrue(unlockedInspect is PdfInspectionResult.Success)
+        assertEquals(2, (unlockedInspect as PdfInspectionResult.Success).pageCount)
+
+        // Permanently unlock protected PDF
+        assertTrue(engine.unlockPdf(protectedPdf, "kras2026", unlockedPdf).isSuccess)
+        val openAfterUnlock = engine.inspectPdf(unlockedPdf)
+        assertTrue(openAfterUnlock is PdfInspectionResult.Success)
+        assertEquals(2, (openAfterUnlock as PdfInspectionResult.Success).pageCount)
+
+        // Add watermark and page numbers
+        assertTrue(
+            engine.addWatermarkAndPageNumbers(
+                sourceFile = merged,
+                outputFile = watermarked,
+                watermarkText = "CONFIDENTIAL",
+                opacity = 0.25f,
+                addPageNumbers = true
+            ).isSuccess
+        )
+        val stampedText = engine.extractAllText(watermarked).getOrThrow()
+        val compactStamped = stampedText.replace(Regex("\\s+"), "")
+        assertTrue("Expected watermark text in PDF, got: $stampedText", compactStamped.contains("CONFIDENTIAL"))
+        assertTrue(stampedText.contains("1 / 2"))
+        assertTrue(stampedText.contains("2 / 2"))
 
         tmpDir.deleteRecursively()
     }

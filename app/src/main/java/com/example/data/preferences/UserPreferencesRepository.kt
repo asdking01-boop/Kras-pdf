@@ -10,6 +10,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.example.domain.model.LanguagePreference
 import com.example.domain.model.LayoutMode
 import com.example.domain.model.ReaderViewMode
+import com.example.domain.model.ReadingColorFilter
 import com.example.domain.model.ThemePreference
 import com.example.domain.model.UserPreferences
 import com.example.domain.model.ZoomPreference
@@ -29,6 +30,7 @@ class UserPreferencesRepository(private val context: Context) {
         val DEFAULT_ZOOM = stringPreferencesKey("default_zoom")
         val LAYOUT_MODE = stringPreferencesKey("layout_mode")
         val KEEP_SCREEN_ON = booleanPreferencesKey("keep_screen_on")
+        val READING_FILTER = stringPreferencesKey("reading_filter")
         val SAMPLES_SEEDED = booleanPreferencesKey("samples_seeded")
     }
 
@@ -44,7 +46,9 @@ class UserPreferencesRepository(private val context: Context) {
                 ?: ZoomPreference.FIT_WIDTH,
             layoutMode = prefs[Keys.LAYOUT_MODE]?.let { runCatching { LayoutMode.valueOf(it) }.getOrNull() }
                 ?: LayoutMode.LIST,
-            keepScreenOn = prefs[Keys.KEEP_SCREEN_ON] ?: false
+            keepScreenOn = prefs[Keys.KEEP_SCREEN_ON] ?: false,
+            readingFilter = prefs[Keys.READING_FILTER]?.let { runCatching { ReadingColorFilter.valueOf(it) }.getOrNull() }
+                ?: ReadingColorFilter.NORMAL
         )
     }
 
@@ -78,5 +82,9 @@ class UserPreferencesRepository(private val context: Context) {
 
     suspend fun setKeepScreenOn(enabled: Boolean) {
         context.krasPreferencesDataStore.edit { it[Keys.KEEP_SCREEN_ON] = enabled }
+    }
+
+    suspend fun setReadingFilter(filter: ReadingColorFilter) {
+        context.krasPreferencesDataStore.edit { it[Keys.READING_FILTER] = filter.name }
     }
 }

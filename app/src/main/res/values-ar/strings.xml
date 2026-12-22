@@ -105,13 +105,26 @@
     <string name="tool_delete_pages_desc">احذف الصفحات غير المرغوب فيها من المستند واحفظ نسخة جديدة.</string>
     <string name="tool_pdf_to_text_title">استخراج النص من PDF</string>
     <string name="tool_pdf_to_text_desc">استخرج النص القابل للقراءة من ملفات PDF النصية للنسخ أو المشاركة.</string>
+    <string name="tool_compress_title">ضغط ملف PDF</string>
+    <string name="tool_compress_desc">قلّل حجم ملفات PDF بسرعة عبر تحسين الصور المدمجة محلياً على جهازك.</string>
+    <string name="tool_protect_title">حماية PDF بكلمة مرور</string>
+    <string name="tool_protect_desc">شفّر أي ملف PDF بحماية قوية 128-bit محلياً على الجهاز.</string>
+    <string name="tool_unlock_title">إزالة كلمة المرور</string>
+    <string name="tool_unlock_desc">احفظ نسخة مفتوحة دائماً من ملف PDF محمي بكلمة مرور.</string>
+    <string name="tool_watermark_title">علامة مائية وترقيم الصفحات</string>
+    <string name="tool_watermark_desc">أضف علامة مائية مخصصة بالعربية أو الإنجليزية ورقّم جميع الصفحات تلقائياً.</string>
+    <string name="tool_reorder_title">إعادة ترتيب الصفحات</string>
+    <string name="tool_reorder_desc">عدّل ترتيب الصفحات أو اعكسها واحفظ ملف PDF منظم.</string>
+    <string name="tool_pdf_to_images_title">تحويل PDF إلى صور</string>
+    <string name="tool_pdf_to_images_desc">حوّل صفحات محددة إلى صور JPEG عالية الوضوح للمشاركة أو الحفظ.</string>
 
-    <string name="tool_roadmap_card_title">وحدات المراحل 2–5</string>
-    <string name="tool_roadmap_card_desc">التعليقات والتحرير (المرحلة 2)، التشفير بكلمة مرور والضغط (المرحلة 3)، ماسح CameraX والتعرف الضوئي OCR والتوقيع الرقمي (المرحلة 4)، ومساعد الذكاء الاصطناعي الآمن (المرحلة 5).</string>
+    <string name="tools_section_security">الأمان والضغط</string>
+    <string name="tool_roadmap_card_title">محرك محلي سريع وخفيف</string>
+    <string name="tool_roadmap_card_desc">جميع أدوات القراءة والضغط والتشفير والعلامة المائية والتحويل تعمل 100% محلياً على جهازك دون رفع أي ملفات للإنترنت.</string>
 
     <!-- Tool Dialogs -->
     <string name="create_pdf_doc_title_label">عنوان المستند / اسم الملف</string>
-    <string name="create_pdf_body_label">محتوى المستند (اتركه فارغاً لصفحة بيضاء)</string>
+    <string name="create_pdf_body_label">محتوى المستند (يدعم العربية والإنجليزية؛ اتركه فارغاً لصفحة بيضاء)</string>
     <string name="create_pdf_page_size">حجم الصفحة</string>
     <string name="create_pdf_orientation">اتجاه الصفحة</string>
     <string name="orientation_portrait">عمودي</string>
@@ -124,7 +137,26 @@
     <string name="rotate_all_pages">كل الصفحات</string>
     <string name="rotate_single_page">صفحة واحدة</string>
     <string name="delete_pages_hint">الصفحات المراد حذفها (مثال: 2, 4)</string>
-    <string name="pdf_to_text_empty">لم يتم اكتشاف طبقة نصية في هذا المستند. قد يكون مستنداً ممسوحاً ضوئياً (سيتم دعم OCR في المرحلة 4).</string>
+    <string name="pdf_to_text_empty">لم يتم اكتشاف طبقة نصية في هذا المستند. قد يكون مستنداً ممسوحاً ضوئياً كصور.</string>
+    <string name="compress_level_label">مستوى الضغط</string>
+    <string name="compress_level_light">خفيف (جودة عالية)</string>
+    <string name="compress_level_balanced">متوازن</string>
+    <string name="compress_level_max">أقصى ضغط</string>
+    <string name="protect_password_label">كلمة المرور الجديدة</string>
+    <string name="protect_password_confirm">تأكيد كلمة المرور</string>
+    <string name="protect_password_mismatch">كلمتا المرور غير متطابقتين.</string>
+    <string name="unlock_password_label">كلمة المرور الحالية</string>
+    <string name="watermark_text_label">نص العلامة المائية (اختياري)</string>
+    <string name="watermark_opacity_label">الشفافية: %1$d%%</string>
+    <string name="watermark_page_numbers">إضافة أرقام الصفحات (1 / N)</string>
+    <string name="reorder_reverse_btn">عكس الترتيب</string>
+    <string name="reorder_hint">استخدم الأسهم لتغيير ترتيب الصفحات:</string>
+    <string name="pdf_to_images_range_hint">الصفحات المراد تصديرها (مثال: 1-3 أو اتركه فارغاً للكل)</string>
+    <string name="tools_no_eligible_docs">لا توجد ملفات PDF متوافقة لهذه الأداة حالياً.</string>
+    <string name="action_export_device">حفظ نسخة في الجهاز</string>
+    <string name="action_delete_folder">حذف المجلد</string>
+    <string name="files_delete_folder_title">حذف المجلد؟</string>
+    <string name="files_delete_folder_message">سيتم نقل المستندات داخل \"%1$s\" بأمان إلى مجلد عام.</string>
 
     <!-- Reader Screen -->
     <string name="reader_page_indicator">%1$d / %2$d</string>
@@ -136,13 +168,20 @@
     <string name="reader_zoom_out">تصغير</string>
     <string name="reader_rotate">تدوير العرض</string>
     <string name="reader_search_hint">ابحث داخل PDF…</string>
-    <string name="reader_search_matches">%1$d صفحات مطابقة</string>
+    <string name="reader_search_matches">نتيجة %1$d من %2$d صفحة</string>
     <string name="reader_search_no_match">لا توجد نتائج مطابقة</string>
     <string name="reader_bookmark_add">إضافة إشارة مرجعية</string>
+    <string name="reader_bookmarks_list">الإشارات المرجعية</string>
     <string name="reader_bookmark_label_hint">عنوان الإشارة</string>
     <string name="reader_bookmark_note_hint">ملاحظة اختيارية</string>
     <string name="reader_copy_page_text">نص الصفحة</string>
     <string name="reader_go_to_page">الانتقال إلى صفحة</string>
+    <string name="reader_go_to_page_hint">رقم الصفحة (1–%1$d)</string>
+    <string name="reader_pages_grid">معاينة الصفحات</string>
+    <string name="reader_filter_normal">عادي</string>
+    <string name="reader_filter_sepia">ورقي دافئ</string>
+    <string name="reader_filter_night">وضع ليلي</string>
+    <string name="reader_reading_mode">نمط القراءة</string>
     <string name="reader_password_required">ملف PDF محمي بكلمة مرور</string>
     <string name="reader_password_desc">أدخل كلمة مرور المستند لفتحه وعرضه محلياً. لا يتم حفظ كلمات المرور أبداً.</string>
     <string name="reader_password_hint">كلمة مرور المستند</string>
@@ -155,6 +194,9 @@
     <string name="reader_info_pdf_title">عنوان PDF</string>
     <string name="reader_info_version">إصدار PDF</string>
     <string name="reader_info_unknown">غير محدد</string>
+    <string name="reader_info_loading">جارٍ تحميل التفاصيل…</string>
+    <string name="reader_no_doc_bookmarks">لا توجد إشارات مرجعية لهذا المستند بعد.</string>
+    <string name="reader_progress_badge">تمت قراءة %1$d%%</string>
 
     <!-- Settings Screen -->
     <string name="settings_title">الإعدادات</string>
@@ -169,14 +211,15 @@
     <string name="settings_reading">تفضيلات القراءة</string>
     <string name="settings_default_view">وضع العرض الافتراضي</string>
     <string name="settings_default_zoom">التكبير الافتراضي</string>
+    <string name="settings_reading_filter">فلتر القراءة الافتراضي</string>
     <string name="settings_keep_screen_on">إبقاء الشاشة مضاءة أثناء القراءة</string>
     <string name="settings_storage">التخزين والذاكرة المؤقتة</string>
     <string name="settings_clear_cache">مسح ذاكرة المصغرات والملفات المؤقتة</string>
     <string name="settings_cache_cleared">تم مسح الذاكرة المؤقتة</string>
     <string name="settings_privacy_about">الخصوصية وحول KRAS PDF</string>
     <string name="settings_privacy_statement">معالجة محلية أولاً: تعمل كافة أدوات قراءة وإدارة ملفات PDF بالكامل على جهازك دون أي رفع غير مصرح به.</string>
-    <string name="settings_engine_statement">محرك PDF: Android PdfRenderer و Apache PDFBox-Android (ترخيص Apache 2.0).</string>
-    <string name="settings_version">الإصدار 1.0.0 (المرحلة 1 - الأساس)</string>
+    <string name="settings_engine_statement">محرك PDF: Android PdfRenderer و Native PdfDocument و Apache PDFBox-Android (ترخيص Apache 2.0).</string>
+    <string name="settings_version">الإصدار 1.1.0 (النسخة المحسّنة والسريعة)</string>
 
     <!-- Error & Status Messages -->
     <string name="error_file_not_found">تعذر العثور على الملف أو تم إلغاء إذن الوصول.</string>
@@ -186,9 +229,13 @@
     <string name="error_operation_failed">فشلت العملية: %1$s</string>
     <string name="error_invalid_page_range">يرجى إدخال نطاق صفحات صالح بين 1 و %1$d.</string>
     <string name="error_cannot_delete_all_pages">يجب أن يحتفظ ملف PDF بصفحة واحدة على الأقل.</string>
+    <string name="error_share_or_print">تعذر فتح خدمة المشاركة أو الطباعة على هذا الجهاز.</string>
     <string name="msg_imported_success">تم استيراد \"%1$s\"</string>
     <string name="msg_created_success">تم إنشاء \"%1$s\"</string>
     <string name="msg_saved_success">تم حفظ \"%1$s\"</string>
+    <string name="msg_exported_success">تم حفظ نسخة من الملف في الجهاز</string>
+    <string name="msg_compressed_success">تم الضغط: %1$s ← %2$s (-%3$d%%)</string>
+    <string name="msg_images_exported">تم تصدير %1$d صورة من الصفحات</string>
     <string name="msg_copied_clipboard">تم نسخ النص إلى الحافظة</string>
     <string name="msg_bookmark_saved">تم حفظ الإشارة المرجعية للصفحة %1$d</string>
 </resources>

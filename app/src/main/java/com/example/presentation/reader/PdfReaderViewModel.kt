@@ -6,12 +6,21 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.data.preferences.UserPreferencesRepository
 import com.example.data.repository.DocumentRepository
+import com.example.domain.model.PdfBookmark
 import com.example.domain.model.PdfDocumentItem
 import com.example.domain.model.PdfLoadError
 import com.example.domain.model.PdfMetadataInfo
 import com.example.domain.model.ReaderViewMode
+import com.example.domain.model.ReadingColorFilter
 import com.example.domain.model.ZoomPreference
 import com.example.pdf.PdfInspectionResult
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -29,9 +38,12 @@ data class PdfReaderUiState(
     val viewMode: ReaderViewMode = ReaderViewMode.CONTINUOUS,
     val zoomScale: Float = 1f,
     val zoomPreference: ZoomPreference = ZoomPreference.FIT_WIDTH,
+    val readingFilter: ReadingColorFilter = ReadingColorFilter.NORMAL,
     val rotationDegrees: Int = 0,
     val keepScreenOn: Boolean = false,
     val metadata: PdfMetadataInfo? = null,
+    val isLoadingMetadata: Boolean = false,
+    val bookmarks: List<PdfBookmark> = emptyList(),
     val loadError: PdfLoadError? = null,
     val searchQuery: String = "",
     val isSearching: Boolean = false,
@@ -55,15 +67,36 @@ class PdfReaderViewModel(
     private var activePassword: String? = null
     private var decryptedTempFile: File? = null
 
+    private var cachedPagesText: List<String>? = null
+    private var searchJob: Job? = null
+    private var progressSaveJob: Job? = null
+    private var prefetchJob: Job? = null
+    private var lastPersistedPage: Int = -1
+
     init {
         loadDocument()
+        observeDocumentBookmarks()
+    }
+
+    private fun observeDocumentBookmarks() {
+        viewModelScope.launch {
+            repository.observeBookmarksForDocument(documentId).collect { list ->
+                _uiState.update { it.copy(bookmarks = list) }
+            }
+        }
     }
 
     private fun loadDocument(password: String? = null) {
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, loadError = null) }
-            val prefs = preferencesRepository.preferencesFlow.first()
-            val doc = repository.getDocumentById(documentId)
+
+            // Load preferences and Room document record in parallel to shave startup latency
+            val (prefs, doc) = coroutineScope {
+                val prefsDeferred = async { preferencesRepository.preferencesFlow.first() }
+                val docDeferred = async { repository.getDocumentById(documentId) }
+                prefsDeferred.await() to docDeferred.await()
+            }
+
             if (doc == null) {
                 _uiState.update { it.copy(isLoading = false, loadError = PdfLoadError.FileNotFound) }
                 return@launch
@@ -76,8 +109,8 @@ class PdfReaderViewModel(
                 return@launch
             }
 
-            // Fast path: let Android's native renderer open ordinary PDFs immediately.
-            // PDFBox metadata inspection is intentionally moved off the first-paint path.
+            // Fast path: let Android's pooled native PdfRenderer open ordinary PDFs immediately.
+            // PDFBox metadata inspection is deferred until the user opens Document Info.
             val fastPageCount = if (password == null) {
                 repository.pdfEngine.getPageCountFast(file).getOrNull()
             } else null
@@ -87,6 +120,17 @@ class PdfReaderViewModel(
                     initialPageArg >= 0 -> initialPageArg.coerceIn(0, fastPageCount - 1)
                     else -> doc.lastReadPage.coerceIn(0, fastPageCount - 1)
                 }
+                lastPersistedPage = startPage
+
+                // Pre-warm a tiny 460px instant preview of startPage (~15-35ms) so Frame 0 shows
+                // the page immediately instead of a loading spinner!
+                repository.pdfEngine.renderPage(
+                    file = file,
+                    pageIndex = startPage,
+                    targetWidthPx = FAST_PREVIEW_WIDTH_PX,
+                    extraRotationDegrees = 0
+                )
+
                 _uiState.update {
                     it.copy(
                         isLoading = false,
@@ -96,26 +140,14 @@ class PdfReaderViewModel(
                         currentPage = startPage,
                         viewMode = prefs.defaultViewMode,
                         zoomPreference = prefs.defaultZoom,
+                        readingFilter = prefs.readingFilter,
                         keepScreenOn = prefs.keepScreenOn,
                         metadata = null,
                         loadError = null
                     )
                 }
-                repository.updateReadingProgress(doc.id, startPage)
-
-                // Populate title/author/version details after the first page can already render.
-                launch {
-                    when (val inspection = repository.pdfEngine.inspectPdf(file)) {
-                        is PdfInspectionResult.Success -> {
-                            _uiState.update { state ->
-                                if (state.document?.id == doc.id && state.renderFile == file) {
-                                    state.copy(metadata = inspection.metadata)
-                                } else state
-                            }
-                        }
-                        else -> Unit
-                    }
-                }
+                // Persist lastOpenedAt asynchronously without blocking UI render
+                launch { repository.updateReadingProgress(doc.id, startPage) }
                 return@launch
             }
 
@@ -123,20 +155,37 @@ class PdfReaderViewModel(
             when (val inspection = repository.pdfEngine.inspectPdf(file, password)) {
                 is PdfInspectionResult.Success -> {
                     var targetRenderFile = file
-                    if (inspection.metadata.isEncrypted && password != null) {
-                        val tempResult = repository.pdfEngine.createDecryptedTempCopy(file, password)
+                    if (inspection.metadata.isEncrypted) {
+                        val unlockPass = password ?: ""
+                        val tempResult = repository.pdfEngine.createDecryptedTempCopy(file, unlockPass)
                         val temp = tempResult.getOrNull()
                         if (temp != null) {
                             decryptedTempFile?.delete()
                             decryptedTempFile = temp
                             targetRenderFile = temp
-                            activePassword = password
+                            activePassword = unlockPass
+                        } else {
+                            _uiState.update {
+                                it.copy(
+                                    isLoading = false,
+                                    document = doc,
+                                    loadError = PdfLoadError.CorruptedOrUnsupported
+                                )
+                            }
+                            return@launch
                         }
                     }
                     val startPage = when {
                         initialPageArg >= 0 -> initialPageArg.coerceIn(0, (inspection.pageCount - 1).coerceAtLeast(0))
                         else -> doc.lastReadPage.coerceIn(0, (inspection.pageCount - 1).coerceAtLeast(0))
                     }
+                    lastPersistedPage = startPage
+                    repository.pdfEngine.renderPage(
+                        file = targetRenderFile,
+                        pageIndex = startPage,
+                        targetWidthPx = FAST_PREVIEW_WIDTH_PX,
+                        extraRotationDegrees = 0
+                    )
                     _uiState.update {
                         it.copy(
                             isLoading = false,
@@ -146,12 +195,13 @@ class PdfReaderViewModel(
                             currentPage = startPage,
                             viewMode = prefs.defaultViewMode,
                             zoomPreference = prefs.defaultZoom,
+                            readingFilter = prefs.readingFilter,
                             keepScreenOn = prefs.keepScreenOn,
                             metadata = inspection.metadata,
                             loadError = null
                         )
                     }
-                    repository.updateReadingProgress(doc.id, startPage)
+                    launch { repository.updateReadingProgress(doc.id, startPage) }
                 }
                 is PdfInspectionResult.PasswordRequired -> {
                     _uiState.update {
@@ -181,6 +231,49 @@ class PdfReaderViewModel(
         loadDocument(password = password)
     }
 
+    fun loadMetadataIfNeeded() {
+        val state = _uiState.value
+        if (state.metadata != null || state.isLoadingMetadata) return
+        val doc = state.document ?: return
+        val sourceFile = File(doc.localPath)
+        if (!sourceFile.exists()) return
+        _uiState.update { it.copy(isLoadingMetadata = true) }
+        viewModelScope.launch {
+            val result = repository.pdfEngine.inspectPdf(sourceFile, activePassword)
+            _uiState.update { current ->
+                current.copy(
+                    isLoadingMetadata = false,
+                    metadata = (result as? PdfInspectionResult.Success)?.metadata ?: current.metadata
+                )
+            }
+        }
+    }
+
+    fun getCachedBitmap(pageIndex: Int, targetWidthPx: Int): Bitmap? {
+        val file = _uiState.value.renderFile ?: return null
+        return repository.pdfEngine.getCachedPageBitmap(
+            file = file,
+            pageIndex = pageIndex,
+            targetWidthPx = targetWidthPx,
+            extraRotationDegrees = _uiState.value.rotationDegrees
+        )
+    }
+
+    fun getBestCachedBitmap(pageIndex: Int, preferredWidthPx: Int): Bitmap? {
+        val file = _uiState.value.renderFile ?: return null
+        return repository.pdfEngine.getBestCachedPageBitmap(
+            file = file,
+            pageIndex = pageIndex,
+            preferredWidthPx = preferredWidthPx,
+            extraRotationDegrees = _uiState.value.rotationDegrees
+        )
+    }
+
+    fun getCachedAspectRatio(pageIndex: Int): Float? {
+        val file = _uiState.value.renderFile ?: return null
+        return repository.pdfEngine.getCachedPageAspectRatio(file, pageIndex)
+    }
+
     suspend fun renderPageBitmap(pageIndex: Int, targetWidthPx: Int): Result<Bitmap> {
         val file = _uiState.value.renderFile ?: return Result.failure(IllegalStateException("No render file"))
         return repository.pdfEngine.renderPage(
@@ -191,13 +284,43 @@ class PdfReaderViewModel(
         )
     }
 
+    /**
+     * Softly prefetches adjacent pages into the LRU cache after scrolling settles (300ms delay)
+     * so prefetching NEVER competes with the currently visible page.
+     */
+    fun prefetchAdjacentPages(pageIndex: Int, targetWidthPx: Int) {
+        val file = _uiState.value.renderFile ?: return
+        val count = _uiState.value.pageCount
+        if (count <= 1) return
+        val rotation = _uiState.value.rotationDegrees
+        prefetchJob?.cancel()
+        prefetchJob = viewModelScope.launch {
+            delay(300)
+            val targets = listOf(pageIndex + 1, pageIndex - 1).filter { it in 0 until count }
+            for (target in targets) {
+                repository.pdfEngine.renderPage(
+                    file = file,
+                    pageIndex = target,
+                    targetWidthPx = targetWidthPx,
+                    extraRotationDegrees = rotation
+                )
+            }
+        }
+    }
+
     fun onPageChanged(pageIndex: Int) {
         val clamped = pageIndex.coerceIn(0, (_uiState.value.pageCount - 1).coerceAtLeast(0))
         if (clamped != _uiState.value.currentPage) {
             _uiState.update { it.copy(currentPage = clamped) }
             val docId = _uiState.value.document?.id ?: return
-            viewModelScope.launch {
-                repository.updateReadingProgress(docId, clamped)
+            // Debounce DB writes while flinging rapidly across many pages
+            progressSaveJob?.cancel()
+            progressSaveJob = viewModelScope.launch {
+                delay(600)
+                if (lastPersistedPage != clamped) {
+                    lastPersistedPage = clamped
+                    repository.updateReadingProgress(docId, clamped)
+                }
             }
         }
     }
@@ -224,6 +347,22 @@ class PdfReaderViewModel(
         _uiState.update { it.copy(zoomPreference = preference, zoomScale = 1f) }
     }
 
+    fun cycleReadingFilter() {
+        val next = when (_uiState.value.readingFilter) {
+            ReadingColorFilter.NORMAL -> ReadingColorFilter.SEPIA
+            ReadingColorFilter.SEPIA -> ReadingColorFilter.NIGHT
+            ReadingColorFilter.NIGHT -> ReadingColorFilter.NORMAL
+        }
+        setReadingFilter(next)
+    }
+
+    fun setReadingFilter(filter: ReadingColorFilter) {
+        _uiState.update { it.copy(readingFilter = filter) }
+        viewModelScope.launch {
+            preferencesRepository.setReadingFilter(filter)
+        }
+    }
+
     fun rotateViewClockwise() {
         _uiState.update { it.copy(rotationDegrees = (it.rotationDegrees + 90) % 360) }
     }
@@ -237,12 +376,32 @@ class PdfReaderViewModel(
         }
     }
 
-    fun searchText(query: String) {
+    fun searchText(query: String, onFirstMatch: (Int) -> Unit = {}) {
+        val cleanQuery = query.trim()
         val file = _uiState.value.renderFile ?: return
-        _uiState.update { it.copy(searchQuery = query, isSearching = true) }
-        viewModelScope.launch {
-            val result = repository.pdfEngine.searchInPdf(file, query, activePassword)
-            val matches = result.getOrDefault(emptyList())
+        if (cleanQuery.isEmpty()) {
+            clearSearch()
+            return
+        }
+        searchJob?.cancel()
+        _uiState.update { it.copy(searchQuery = cleanQuery, isSearching = true) }
+        searchJob = viewModelScope.launch {
+            val pagesText = cachedPagesText ?: run {
+                val extracted = repository.pdfEngine.extractAllPagesText(file, activePassword).getOrNull()
+                if (extracted != null) {
+                    cachedPagesText = extracted
+                }
+                extracted
+            }
+
+            val matches = if (pagesText != null) {
+                pagesText.mapIndexedNotNull { idx, text ->
+                    if (text.contains(cleanQuery, ignoreCase = true)) idx else null
+                }
+            } else {
+                repository.pdfEngine.searchInPdf(file, cleanQuery, activePassword).getOrDefault(emptyList())
+            }
+
             _uiState.update {
                 it.copy(
                     isSearching = false,
@@ -250,10 +409,12 @@ class PdfReaderViewModel(
                     currentMatchIndex = 0
                 )
             }
+            matches.firstOrNull()?.let { onFirstMatch(it) }
         }
     }
 
     fun clearSearch() {
+        searchJob?.cancel()
         _uiState.update {
             it.copy(
                 searchQuery = "",
@@ -283,6 +444,10 @@ class PdfReaderViewModel(
     fun extractCurrentPageText() {
         val file = _uiState.value.renderFile ?: return
         val page = _uiState.value.currentPage
+        cachedPagesText?.getOrNull(page)?.let { cached ->
+            _uiState.update { it.copy(isExtractingText = false, extractedPageText = cached.trim()) }
+            return
+        }
         _uiState.update { it.copy(isExtractingText = true, extractedPageText = null) }
         viewModelScope.launch {
             val text = repository.pdfEngine.extractPageText(file, page, activePassword).getOrDefault("")
@@ -309,18 +474,49 @@ class PdfReaderViewModel(
         }
     }
 
+    fun deleteBookmark(bookmarkId: Long) {
+        viewModelScope.launch {
+            repository.deleteBookmark(bookmarkId)
+        }
+    }
+
+    fun showMessage(message: String) {
+        _uiState.update { it.copy(snackbarMessage = message) }
+    }
+
     fun consumeSnackbar() {
         _uiState.update { it.copy(snackbarMessage = null) }
     }
 
     override fun onCleared() {
         super.onCleared()
-        decryptedTempFile?.delete()
+        progressSaveJob?.cancel()
+        prefetchJob?.cancel()
+        searchJob?.cancel()
+
+        val docId = _uiState.value.document?.id
+        val currentPage = _uiState.value.currentPage
+        val renderPath = _uiState.value.renderFile?.absolutePath
+        val tempToDelete = decryptedTempFile
         decryptedTempFile = null
         activePassword = null
+        cachedPagesText = null
+
+        cleanupScope.launch {
+            if (docId != null && currentPage != lastPersistedPage) {
+                runCatching { repository.updateReadingProgress(docId, currentPage) }
+            }
+            if (renderPath != null) {
+                runCatching { repository.pdfEngine.closeActiveRenderer(onlyIfPathMatches = renderPath) }
+            }
+            runCatching { tempToDelete?.delete() }
+        }
     }
 
     companion object {
+        const val FAST_PREVIEW_WIDTH_PX = 460
+        private val cleanupScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
         fun factory(
             documentId: Long,
             initialPage: Int,

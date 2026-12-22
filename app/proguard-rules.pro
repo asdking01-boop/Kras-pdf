@@ -19,3 +19,11 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
+
+# Apache PDFBox-Android & BouncyCastle encryption handlers
+-keep class com.tom_roush.pdfbox.pdmodel.encryption.** { *; }
+-keep class org.bouncycastle.jce.provider.BouncyCastleProvider { *; }
+-dontwarn org.bouncycastle.**
+-dontwarn com.tom_roush.**
+-dontwarn java.awt.**
+-dontwarn javax.imageio.**
